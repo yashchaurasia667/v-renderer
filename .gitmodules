@@ -1,0 +1,28 @@
+[submodule "external/SDL3"]
+	path = external/SDL3
+	url = git@github.com:libsdl-org/SDL
+[submodule "external/fastgltf"]
+	path = external/fastgltf
+	url = git@github.com:spnda/fastgltf.git
+[submodule "volk"]
+	path = volk
+	url = git@github.com:zeux/volk.git
+[submodule "external/vk-bootstrap"]
+	path = external/vk-bootstrap
+	url = git@github.com:charles-lunarg/vk-bootstrap.git
+[submodule "external/vma"]
+	path = external/vma
+	url = git@github.com:GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+[submodule "external/volk"]
+	path = external/volk
+	url = git@github.com:zeux/volk.git
+[submodule "external/fmt"]
+	path = external/fmt
+	url = git@github.com:fmtlib/fmt.git
+[submodule "external/imgui"]
+	path = external/imgui
+	url = git@github.com:ocornut/imgui.git
+	branch = docking
+[submodule "external/glm"]
+	path = external/glm
+	url = git@github.com:g-truc/glm.git
