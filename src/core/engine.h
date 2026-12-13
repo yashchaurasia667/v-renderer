@@ -1,15 +1,15 @@
 #pragma once
 
+#include <core/types.h>
+
 #include <deque>
 #include <functional>
 
 #include <SDL3/SDL.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
-typedef uint32_t u32;
-typedef int32_t i32;
+constexpr int FRAMES_IN_FLIGHT = 2;
 
 class DeletionQueue {
 public:
@@ -24,12 +24,12 @@ private:
   std::deque<std::function<void()>> deletors;
 };
 
-struct AllocatedImage {
-  VkImage image{};
-  VkImageView imageView{};
-  VkFormat imageFormat{};
-  VkExtent2D imageExtent{};
-  VmaAllocation allocation{};
+struct FrameData {
+  VkCommandPool _commandPool;
+  VkCommandBuffer _commandBuffer;
+
+  VkSemaphore _swapchainSemaphore, _renderSemaphore;
+  VkFence _renderFence;
 };
 
 class Engine {
@@ -63,12 +63,15 @@ private:
   std::vector<VkImageView> _swapchainImageViews;
 
   AllocatedImage _drawImage{};
+  FrameData _frames[FRAMES_IN_FLIGHT];
+  u32 _frameCounter{0};
 
   VmaAllocator _allocator{nullptr};
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
 
   bool init_vulkan();
   bool init_swapchain();
+  bool init_commands();
 
   bool create_swapchain(u32 width, u32 height);
 };

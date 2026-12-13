@@ -1,6 +1,7 @@
 #include "engine.h"
-#include "SDL3/SDL_video.h"
+
 #include <cassert>
+#include <core/utils.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -43,17 +44,16 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   _mainDeletionQueue.push_back(
       [window = _window]() { SDL_DestroyWindow(window); });
 
-  if (!init_vulkan()) {
-    fmt::print("Failed to initialize vulkan\n");
-    exit(-1);
-  }
-  if (!init_swapchain()) {
-    fmt::print("Failed to initialize swapchain\n");
-    exit(-1);
-  }
+  assert(init_vulkan());
+  assert(init_swapchain());
+  assert(init_commands());
 
   _isInitialized = true;
 }
+
+// ----------------------
+// --- init functions ---
+// ----------------------
 
 bool Engine::init_vulkan() {
   // --- instance ---
@@ -178,18 +178,9 @@ bool Engine::init_swapchain() {
       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
 
-  VkImageCreateInfo img_info = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-      .imageType = VK_IMAGE_TYPE_2D,
-      .format = _drawImage.imageFormat,
-      .extent = _drawImageExtent,
-      .mipLevels = 1,
-      .arrayLayers = 1,
-      .samples = VK_SAMPLE_COUNT_1_BIT,
-      .tiling = VK_IMAGE_TILING_OPTIMAL,
-      .usage = _drawImageUsageFlags,
-      .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-  };
+  VkImageCreateInfo img_info =
+      vkutils::image_create_info(VK_IMAGE_TYPE_2D, _drawImage.imageFormat,
+                                 _drawImageExtent, _drawImageUsageFlags);
   VmaAllocationCreateInfo alloc_info = {
       .usage = VMA_MEMORY_USAGE_GPU_ONLY,
       .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
@@ -206,20 +197,8 @@ bool Engine::init_swapchain() {
   });
 
   // draw image view
-  VkImageViewCreateInfo view_info = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-      .image = _drawImage.image,
-      .viewType = VK_IMAGE_VIEW_TYPE_2D,
-      .format = _drawImage.imageFormat,
-      .subresourceRange =
-          VkImageSubresourceRange{
-              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-              .baseMipLevel = 0,
-              .levelCount = 1,
-              .baseArrayLayer = 0,
-              .layerCount = 1,
-          },
-  };
+  VkImageViewCreateInfo view_info = vkutils::imageview_create_info(
+      _drawImage.image, _drawImage.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
   if (vkCreateImageView(_device, &view_info, nullptr, &_drawImage.imageView) !=
       VK_SUCCESS) {
     fmt::print("Failed to create drawImage.imageView\n");
@@ -232,6 +211,44 @@ bool Engine::init_swapchain() {
 
   return true;
 }
+
+bool Engine::init_commands() {
+
+  VkCommandPoolCreateInfo pool_info = vkutils::commandpool_create_info(
+      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, 1);
+  VkCommandBufferAllocateInfo alloc_info =
+      vkutils::commandbuffer_allocate_info(VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
+  VkFenceCreateInfo fence_info =
+      vkutils::fence_create_info(VK_FENCE_CREATE_SIGNALED_BIT);
+  VkSemaphoreCreateInfo semaphore_info = vkutils::semaphore_create_info();
+
+  for (auto &frame : _frames) {
+    vkCreateCommandPool(_device, &pool_info, nullptr, &frame._commandPool);
+
+    alloc_info.commandPool = frame._commandPool,
+    vkAllocateCommandBuffers(_device, &alloc_info, &frame._commandBuffer);
+    vkCreateFence(_device, &fence_info, nullptr, &frame._renderFence);
+
+    vkCreateSemaphore(_device, &semaphore_info, nullptr,
+                      &frame._renderSemaphore);
+    vkCreateSemaphore(_device, &semaphore_info, nullptr,
+                      &frame._swapchainSemaphore);
+
+    _mainDeletionQueue.push_back(
+        [dev = _device, pool = frame._commandPool, fence = frame._renderFence,
+         sem1 = frame._swapchainSemaphore, sem2 = frame._renderSemaphore]() {
+          vkDestroyCommandPool(dev, pool, nullptr);
+          vkDestroyFence(dev, fence, nullptr);
+          vkDestroySemaphore(dev, sem1, nullptr);
+          vkDestroySemaphore(dev, sem2, nullptr);
+        });
+  }
+  return true;
+}
+
+// ------------------------
+// --- helper functions ---
+// ------------------------
 
 bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainDeletionQueue.flush();

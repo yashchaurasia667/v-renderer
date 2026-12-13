@@ -1,0 +1,19 @@
+#pragma once
+
+#include <core/types.h>
+#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
+
+namespace vkutils {
+VkImageCreateInfo image_create_info(VkImageType imagetype, VkFormat imageFormat, VkExtent3D imageExtent, VkImageUsageFlags usageFlags);
+VkImageViewCreateInfo imageview_create_info(VkImage image, VkFormat imageFormat, VkImageAspectFlags aspectMask);
+VkImageSubresourceRange image_subresource_range(VkImageAspectFlags aspectMask);
+
+VkCommandPoolCreateInfo commandpool_create_info(VkCommandPoolCreateFlags flags, u32 queueFamilyIndex);
+VkCommandBufferAllocateInfo commandbuffer_allocate_info(VkCommandBufferLevel level, u32 commandBufferCount);
+
+VkFenceCreateInfo fence_create_info(VkFenceCreateFlags flags = 0);
+VkSemaphoreCreateInfo semaphore_create_info(VkSemaphoreCreateFlags flags = 0);
+
+void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout);
+}; // namespace vkutils
