@@ -1,7 +1,11 @@
-#include <iostream>
 #include <core/engine.h>
+#include <iostream>
 
 int main() {
   std::cout << "Hello renderer \n";
+
+  Engine engine;
+  engine.init(1280, 720);
+
   return 0;
 }

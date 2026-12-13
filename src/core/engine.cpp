@@ -1,5 +1,5 @@
 #include "engine.h"
-
+#include "SDL3/SDL_video.h"
 #include <cassert>
 
 #include <SDL3/SDL.h>
@@ -11,21 +11,46 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
 constexpr bool bUseValidationLayers = true;
 
 Engine *loadedEngine = nullptr;
 Engine &Engine::get() { return *loadedEngine; }
 
-void Engine::init(u32 windowWidth, u32 windowHeight) {
+Engine::~Engine() {
+  if (_isInitialized)
+    vkDeviceWaitIdle(_device);
+
+  _swapchainDeletionQueue.flush();
+  _mainDeletionQueue.flush();
+}
+
+void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(loadedEngine == nullptr);
   loadedEngine = this;
 
   SDL_Init(SDL_INIT_VIDEO);
-  _window = SDL_CreateWindow("V Render", windowWidth, windowHeight, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
+  _windowExtent = VkExtent2D{
+      .width = (u32)windowWidth,
+      .height = (u32)windowHeight,
+  };
+  _window = SDL_CreateWindow("V Render", windowWidth, windowHeight,
+                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
   assert(_window != nullptr);
 
-  init_vulkan();
+  _mainDeletionQueue.push_back([]() { SDL_Quit(); });
+  _mainDeletionQueue.push_back(
+      [window = _window]() { SDL_DestroyWindow(window); });
+
+  if (!init_vulkan()) {
+    fmt::print("Failed to initialize vulkan\n");
+    exit(-1);
+  }
+  if (!init_swapchain()) {
+    fmt::print("Failed to initialize swapchain\n");
+    exit(-1);
+  }
 
   _isInitialized = true;
 }
@@ -35,6 +60,7 @@ bool Engine::init_vulkan() {
   vkb::InstanceBuilder builder;
   if (bUseValidationLayers)
     builder.request_validation_layers();
+
   auto instance_ret = builder.set_engine_name("V Render")
                           .set_app_name("V Render")
                           .require_api_version(1, 3, 0)
@@ -45,10 +71,24 @@ bool Engine::init_vulkan() {
                instance_ret.error().message());
     return false;
   }
+
   vkb::Instance vkb_instance = instance_ret.value();
   _instance = vkb_instance.instance;
   _debugMessenger = vkb_instance.debug_messenger;
-  SDL_Vulkan_CreateSurface(_window, _instance, nullptr, &_surface);
+  if (!SDL_Vulkan_CreateSurface(_window, _instance, nullptr, &_surface)) {
+    fmt::print("Failed to create vulkan surface: {}\n", SDL_GetError());
+    return false;
+  }
+
+  _mainDeletionQueue.push_back(
+      [instance = _instance]() { vkDestroyInstance(instance, nullptr); });
+  _mainDeletionQueue.push_back(
+      [instance = _instance, debug_messenger = _debugMessenger]() {
+        vkb::destroy_debug_utils_messenger(instance, debug_messenger);
+      });
+  _mainDeletionQueue.push_back([instance = _instance, surface = _surface]() {
+    vkDestroySurfaceKHR(instance, surface, nullptr);
+  });
 
   // --- Physical device selection ---
   VkPhysicalDeviceVulkan13Features features13 = {
@@ -93,6 +133,8 @@ bool Engine::init_vulkan() {
   auto vkb_device = dev_ret.value();
   _chosenGPU = vkb_device.physical_device;
   _device = vkb_device.device;
+  _mainDeletionQueue.push_back(
+      [device = _device]() { vkDestroyDevice(device, nullptr); });
 
   // --- queue ---
   _graphicsQueue = vkb_device.get_queue(vkb::QueueType::graphics).value();
@@ -108,6 +150,125 @@ bool Engine::init_vulkan() {
       .vulkanApiVersion = VK_API_VERSION_1_3,
   };
   vmaCreateAllocator(&alloc_create_info, &_allocator);
+  _mainDeletionQueue.push_back(
+      [allocator = _allocator]() { vmaDestroyAllocator(allocator); });
+
+  return true;
+}
+
+bool Engine::init_swapchain() {
+  create_swapchain(_windowExtent.width, _windowExtent.height);
+
+  // draw image stuff
+  auto resolution = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+  _drawImage.imageExtent = {_windowExtent.width, _windowExtent.height};
+  if (resolution != nullptr) {
+    _drawImage.imageExtent = VkExtent2D{
+        .width = static_cast<u32>(resolution->w),
+        .height = static_cast<u32>(resolution->h),
+    };
+  }
+  _drawImage.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+  VkExtent3D _drawImageExtent = {
+      _drawImage.imageExtent.width,
+      _drawImage.imageExtent.height,
+      1,
+  };
+  VkImageUsageFlags _drawImageUsageFlags =
+      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+
+  VkImageCreateInfo img_info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+      .imageType = VK_IMAGE_TYPE_2D,
+      .format = _drawImage.imageFormat,
+      .extent = _drawImageExtent,
+      .mipLevels = 1,
+      .arrayLayers = 1,
+      .samples = VK_SAMPLE_COUNT_1_BIT,
+      .tiling = VK_IMAGE_TILING_OPTIMAL,
+      .usage = _drawImageUsageFlags,
+      .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+  };
+  VmaAllocationCreateInfo alloc_info = {
+      .usage = VMA_MEMORY_USAGE_GPU_ONLY,
+      .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+
+  };
+  if (vmaCreateImage(_allocator, &img_info, &alloc_info, &_drawImage.image,
+                     &_drawImage.allocation, nullptr) != VK_SUCCESS) {
+    fmt::print("Failed to create drawImage.image\n");
+    return false;
+  }
+  _mainDeletionQueue.push_back([allocator = _allocator, img = _drawImage.image,
+                                allocation = _drawImage.allocation]() {
+    vmaDestroyImage(allocator, img, allocation);
+  });
+
+  // draw image view
+  VkImageViewCreateInfo view_info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+      .image = _drawImage.image,
+      .viewType = VK_IMAGE_VIEW_TYPE_2D,
+      .format = _drawImage.imageFormat,
+      .subresourceRange =
+          VkImageSubresourceRange{
+              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+              .baseMipLevel = 0,
+              .levelCount = 1,
+              .baseArrayLayer = 0,
+              .layerCount = 1,
+          },
+  };
+  if (vkCreateImageView(_device, &view_info, nullptr, &_drawImage.imageView) !=
+      VK_SUCCESS) {
+    fmt::print("Failed to create drawImage.imageView\n");
+    return false;
+  }
+  _mainDeletionQueue.push_back(
+      [device = _device, view = _drawImage.imageView]() {
+        vkDestroyImageView(device, view, nullptr);
+      });
+
+  return true;
+}
+
+bool Engine::create_swapchain(u32 width, u32 height) {
+  _swapchainDeletionQueue.flush();
+
+  vkb::SwapchainBuilder builder{_chosenGPU, _device, _surface};
+  _swapchainImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
+
+  auto builder_ret = builder
+                         .set_desired_format(VkSurfaceFormatKHR{
+                             .format = _swapchainImageFormat,
+                             .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+                         })
+                         .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
+                         .set_desired_extent(width, height)
+                         .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                         .build();
+  if (!builder_ret) {
+    fmt::print("Failed to create vkb swapchain: {}\n",
+               builder_ret.error().message());
+    return false;
+  }
+
+  vkb::Swapchain vkb_swapchain = builder_ret.value();
+  _swapchainExtent = vkb_swapchain.extent;
+  _swapchain = vkb_swapchain.swapchain;
+  _swapchainImages = vkb_swapchain.get_images().value();
+  _swapchainImageViews = vkb_swapchain.get_image_views().value();
+
+  _swapchainDeletionQueue.push_back(
+      [device = _device, views = _swapchainImageViews]() {
+        for (auto &view : views)
+          vkDestroyImageView(device, view, nullptr);
+      });
+  _swapchainDeletionQueue.push_back(
+      [device = _device, swapchain = _swapchain]() {
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+      });
 
   return true;
 }
