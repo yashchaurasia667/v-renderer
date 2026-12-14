@@ -1,5 +1,4 @@
 #include "utils.h"
-#include <vulkan/vulkan_core.h>
 
 namespace vkutils {
 
@@ -79,6 +78,29 @@ VkSemaphoreCreateInfo semaphore_create_info(VkSemaphoreCreateFlags flags) {
   };
   return sem_info;
 };
+
+VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore, VkPipelineStageFlags2 stageMask) {
+  VkSemaphoreSubmitInfo sem_submit_info = {
+      .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+      .semaphore = semaphore,
+      .stageMask = stageMask,
+  };
+  return sem_submit_info;
+}
+
+VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain,
+                                                  VkSemaphore semaphore,
+                                                  VkFence fence, u32 timeout) {
+  VkAcquireNextImageInfoKHR acquire_info = {
+      .sType = VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR,
+      .swapchain = swapchain,
+      .timeout = timeout,
+      .semaphore = semaphore,
+      .fence = fence,
+      .deviceMask = 1,
+  };
+  return acquire_info;
+}
 
 void transition_image(VkCommandBuffer cmd, VkImage image,
                       VkImageLayout currentLayout, VkImageLayout newLayout) {

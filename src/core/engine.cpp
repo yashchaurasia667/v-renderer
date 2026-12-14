@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <cassert>
+#include <core/types.h>
 #include <core/utils.h>
 
 #include <SDL3/SDL.h>
@@ -12,7 +13,6 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 constexpr bool bUseValidationLayers = true;
 
@@ -26,6 +26,127 @@ Engine::~Engine() {
   _swapchainDeletionQueue.flush();
   _mainDeletionQueue.flush();
 }
+
+void Engine::draw() {
+  while (!quit) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_EVENT_QUIT)
+        quit = true;
+      if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_Q)
+        quit = true;
+    }
+
+    FrameData &curr_frame = _frames[_frameCounter % FRAMES_IN_FLIGHT];
+    VK_CHECK(vkWaitForFences(_device, 1, &curr_frame._renderFence, true, 1000000000));
+    VK_CHECK(vkResetFences(_device, 1, &curr_frame._renderFence));
+
+    u32 img_index;
+    VkAcquireNextImageInfoKHR acquire_info = vkutils::acquire_next_image_info( _swapchain, curr_frame._swapchainSemaphore, VK_NULL_HANDLE);
+    // handle swapchain resize
+    if (vkAcquireNextImage2KHR(_device, &acquire_info, &img_index) == VK_ERROR_OUT_OF_DATE_KHR) {
+      fmt::print("resize detected swapchain rejected\n");
+      VK_CHECK(vkDeviceWaitIdle(_device));
+
+      int w, h;
+      SDL_GetWindowSizeInPixels(_window, &w, &h);
+      create_swapchain((u32)w, (u32)h);
+      continue;
+    }
+
+    auto cmd = curr_frame._commandBuffer;
+    VkCommandBufferBeginInfo begin_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    VK_CHECK(vkResetCommandBuffer(cmd, 0));
+    VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
+
+    VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
+    VkImageSubresourceRange subresource_range = vkutils::image_subresource_range(VK_IMAGE_ASPECT_COLOR_BIT);
+    vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdClearColorImage(cmd, _drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear_color, 1, &subresource_range);
+
+    vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vkutils::transition_image(cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkImageBlit2 blit_region = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+        .srcSubresource =
+            {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .mipLevel = 0,
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            },
+        .srcOffsets =
+            {
+                {0, 0, 0},
+                {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+            },
+        .dstSubresource =
+            {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .mipLevel = 0,
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            },
+        .dstOffsets =
+            {
+                {0, 0, 0},
+                {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+            },
+    };
+    VkBlitImageInfo2 blit_info = {
+        .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+        .srcImage = _drawImage.image,
+        .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        .dstImage = _swapchainImages[img_index],
+        .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .regionCount = 1,
+        .pRegions = &blit_region,
+        .filter = VK_FILTER_LINEAR,
+    };
+    vkCmdBlitImage2(cmd, &blit_info);
+
+    vkutils::transition_image(cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    vkEndCommandBuffer(cmd);
+
+    VkCommandBufferSubmitInfo cmd_submit_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = cmd,
+    };
+    VkSemaphoreSubmitInfo swapchain_sem_submit_info =
+        vkutils::semaphore_submit_info( curr_frame._swapchainSemaphore, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    VkSemaphoreSubmitInfo render_sem_submit_info =
+        vkutils::semaphore_submit_info(curr_frame._renderSemaphore, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+    VkSubmitInfo2 queue_submit_info = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .flags = 0,
+        .waitSemaphoreInfoCount = 1,
+        .pWaitSemaphoreInfos = &swapchain_sem_submit_info,
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &cmd_submit_info,
+        .signalSemaphoreInfoCount = 1,
+        .pSignalSemaphoreInfos = &render_sem_submit_info,
+    };
+    vkQueueSubmit2(_graphicsQueue, 1, &queue_submit_info, curr_frame._renderFence);
+    VkPresentInfoKHR present_info = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &curr_frame._renderSemaphore,
+        .swapchainCount = 1,
+        .pSwapchains = &_swapchain,
+        .pImageIndices = &img_index,
+    };
+    vkQueuePresentKHR(_graphicsQueue, &present_info);
+    _frameCounter++;
+  }
+}
+
+// ----------------------
+// --- init functions ---
+// ----------------------
 
 void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(loadedEngine == nullptr);
@@ -50,10 +171,6 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
 
   _isInitialized = true;
 }
-
-// ----------------------
-// --- init functions ---
-// ----------------------
 
 bool Engine::init_vulkan() {
   // --- instance ---
@@ -215,7 +332,7 @@ bool Engine::init_swapchain() {
 bool Engine::init_commands() {
 
   VkCommandPoolCreateInfo pool_info = vkutils::commandpool_create_info(
-      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, 1);
+      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, _graphicsQueueFamily);
   VkCommandBufferAllocateInfo alloc_info =
       vkutils::commandbuffer_allocate_info(VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
   VkFenceCreateInfo fence_info =
@@ -288,4 +405,8 @@ bool Engine::create_swapchain(u32 width, u32 height) {
       });
 
   return true;
+}
+
+FrameData &Engine::get_current_frame() {
+  return _frames[_frameCounter % FRAMES_IN_FLIGHT];
 }

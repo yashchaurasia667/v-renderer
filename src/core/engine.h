@@ -28,7 +28,8 @@ struct FrameData {
   VkCommandPool _commandPool;
   VkCommandBuffer _commandBuffer;
 
-  VkSemaphore _swapchainSemaphore, _renderSemaphore;
+  VkSemaphore _swapchainSemaphore;
+  VkSemaphore _renderSemaphore;
   VkFence _renderFence;
 };
 
@@ -36,8 +37,9 @@ class Engine {
 public:
   bool _isInitialized{false};
 
-  void init(i32 windowWidth, i32 windowHeight);
   static Engine &get();
+  void init(i32 windowWidth, i32 windowHeight);
+  void draw();
 
   ~Engine();
 
@@ -45,6 +47,7 @@ private:
   DeletionQueue _mainDeletionQueue;
   DeletionQueue _swapchainDeletionQueue;
 
+  bool quit{false};
   SDL_Window *_window{nullptr};
   VkExtent2D _windowExtent{};
 
@@ -74,4 +77,5 @@ private:
   bool init_commands();
 
   bool create_swapchain(u32 width, u32 height);
+  FrameData &get_current_frame();
 };

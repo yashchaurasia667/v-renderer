@@ -14,6 +14,8 @@ VkCommandBufferAllocateInfo commandbuffer_allocate_info(VkCommandBufferLevel lev
 
 VkFenceCreateInfo fence_create_info(VkFenceCreateFlags flags = 0);
 VkSemaphoreCreateInfo semaphore_create_info(VkSemaphoreCreateFlags flags = 0);
+VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore, VkPipelineStageFlags2 stageMask);
+VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain, VkSemaphore semaphore, VkFence fence, u32 timeout = 1000000000);
 
 void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout);
 }; // namespace vkutils
