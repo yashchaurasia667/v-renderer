@@ -29,7 +29,7 @@ struct FrameData {
   VkCommandBuffer _commandBuffer;
 
   VkSemaphore _swapchainSemaphore;
-  VkSemaphore _renderSemaphore;
+  // VkSemaphore _renderSemaphore;
   VkFence _renderFence;
 };
 
@@ -68,6 +68,7 @@ private:
   AllocatedImage _drawImage{};
   FrameData _frames[FRAMES_IN_FLIGHT];
   u32 _frameCounter{0};
+  std::vector<VkSemaphore> _renderSemaphores;
 
   VmaAllocator _allocator{nullptr};
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
