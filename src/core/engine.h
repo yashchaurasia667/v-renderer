@@ -39,7 +39,9 @@ public:
 
   static Engine &get();
   void init(i32 windowWidth, i32 windowHeight);
-  void draw();
+
+  void run();
+  void draw(VkCommandBuffer cmd);
 
   ~Engine();
 
@@ -70,12 +72,18 @@ private:
   u32 _frameCounter{0};
   std::vector<VkSemaphore> _renderSemaphores;
 
+  AllocatedImage _depthImage{};
+
   VmaAllocator _allocator{nullptr};
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
+
+  VkPipelineLayout _graphicsPipelineLayout{};
+  VkPipeline _graphicsPipeline{};
 
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
+  bool init_graphics_pipeline();
 
   bool create_swapchain(u32 width, u32 height);
   FrameData &get_current_frame();

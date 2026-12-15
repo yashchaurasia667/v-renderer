@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "core/pipeline.h"
 
 #include <cassert>
 #include <core/types.h>
@@ -28,7 +29,7 @@ Engine::~Engine() {
   _mainDeletionQueue.flush();
 }
 
-void Engine::draw() {
+void Engine::run() {
   while (!quit) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -41,15 +42,14 @@ void Engine::draw() {
     FrameData &curr_frame = _frames[_frameCounter % FRAMES_IN_FLIGHT];
     VK_CHECK(vkWaitForFences(_device, 1, &curr_frame._renderFence, true,
                              1000000000));
-    VK_CHECK(vkResetFences(_device, 1, &curr_frame._renderFence));
 
     u32 img_index;
     VkAcquireNextImageInfoKHR acquire_info = vkutils::acquire_next_image_info(
         _swapchain, curr_frame._swapchainSemaphore, VK_NULL_HANDLE);
 
     // handle swapchain resize
-    if (vkAcquireNextImage2KHR(_device, &acquire_info, &img_index) ==
-        VK_ERROR_OUT_OF_DATE_KHR) {
+    VkResult res = vkAcquireNextImage2KHR(_device, &acquire_info, &img_index);
+    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
       fmt::print("resize detected swapchain rejected\n");
       VK_CHECK(vkDeviceWaitIdle(_device));
 
@@ -58,6 +58,7 @@ void Engine::draw() {
       create_swapchain((u32)w, (u32)h);
       continue;
     }
+    VK_CHECK(vkResetFences(_device, 1, &curr_frame._renderFence));
     VkSemaphore &_renderSemaphore = _renderSemaphores[img_index];
 
     auto cmd = curr_frame._commandBuffer;
@@ -68,17 +69,10 @@ void Engine::draw() {
     VK_CHECK(vkResetCommandBuffer(cmd, 0));
     VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
 
-    VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
-    VkImageSubresourceRange subresource_range =
-        vkutils::image_subresource_range(VK_IMAGE_ASPECT_COLOR_BIT);
-    vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    vkCmdClearColorImage(cmd, _drawImage.image,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear_color, 1,
-                         &subresource_range);
+    draw(cmd);
 
     vkutils::transition_image(cmd, _drawImage.image,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkutils::transition_image(cmd, _swapchainImages[img_index],
                               VK_IMAGE_LAYOUT_UNDEFINED,
@@ -164,6 +158,57 @@ void Engine::draw() {
   }
 }
 
+void Engine::draw(VkCommandBuffer cmd) {
+  VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
+  // VkImageSubresourceRange subresource_range =
+  // vkutils::image_subresource_range(VK_IMAGE_ASPECT_COLOR_BIT);
+  // vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
+  // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); vkCmdClearColorImage(cmd,
+  // _drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear_color, 1,
+  // &subresource_range);
+
+  vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  VkRenderingAttachmentInfo color_attachment = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+      .imageView = _drawImage.imageView,
+      .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+      .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+      .clearValue = {.color = clear_color},
+  };
+  VkRenderingInfo rendering_info = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+      .renderArea =
+          VkRect2D{
+              .offset = {0, 0},
+              .extent = _swapchainExtent,
+          },
+      .layerCount = 1,
+      .colorAttachmentCount = 1,
+      .pColorAttachments = &color_attachment,
+  };
+
+  vkCmdBeginRendering(cmd, &rendering_info);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipeline);
+  VkViewport viewport = {
+      .x = 0,
+      .y = 0,
+      .width = static_cast<float>(_swapchainExtent.width),
+      .height = static_cast<float>(_swapchainExtent.height),
+      .minDepth = 0.f,
+      .maxDepth = 1.f,
+  };
+  VkRect2D scissor = {
+      .offset = {0, 0},
+      .extent = _swapchainExtent,
+  };
+  vkCmdSetViewport(cmd, 0, 1, &viewport);
+  vkCmdSetScissor(cmd, 0, 1, &scissor);
+  vkCmdDraw(cmd, 3, 1, 0, 0);
+  vkCmdEndRendering(cmd);
+}
+
 // ----------------------
 // --- init functions ---
 // ----------------------
@@ -188,6 +233,7 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(init_vulkan());
   assert(init_swapchain());
   assert(init_commands());
+  assert(init_graphics_pipeline());
 
   _isInitialized = true;
 }
@@ -323,11 +369,8 @@ bool Engine::init_swapchain() {
       .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
 
   };
-  if (vmaCreateImage(_allocator, &img_info, &alloc_info, &_drawImage.image,
-                     &_drawImage.allocation, nullptr) != VK_SUCCESS) {
-    fmt::print("Failed to create drawImage.image\n");
-    return false;
-  }
+  VK_CHECK(vmaCreateImage(_allocator, &img_info, &alloc_info, &_drawImage.image,
+                          &_drawImage.allocation, nullptr));
   _mainDeletionQueue.push_back([allocator = _allocator, img = _drawImage.image,
                                 allocation = _drawImage.allocation]() {
     vmaDestroyImage(allocator, img, allocation);
@@ -336,13 +379,43 @@ bool Engine::init_swapchain() {
   // draw image view
   VkImageViewCreateInfo view_info = vkutils::imageview_create_info(
       _drawImage.image, _drawImage.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-  if (vkCreateImageView(_device, &view_info, nullptr, &_drawImage.imageView) !=
-      VK_SUCCESS) {
-    fmt::print("Failed to create drawImage.imageView\n");
-    return false;
-  }
+  VK_CHECK(
+      vkCreateImageView(_device, &view_info, nullptr, &_drawImage.imageView));
   _mainDeletionQueue.push_back(
       [device = _device, view = _drawImage.imageView]() {
+        vkDestroyImageView(device, view, nullptr);
+      });
+
+  // depth image
+  _depthImage.imageFormat = VK_FORMAT_D32_SFLOAT;
+  _depthImage.imageExtent = _drawImage.imageExtent;
+
+  VkExtent3D depthImageExtent = {_depthImage.imageExtent.width,
+                                 _depthImage.imageExtent.height, 1};
+  VkImageUsageFlags depthImageUsageFlags =
+      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+
+  VkImageCreateInfo depth_image_info =
+      vkutils::image_create_info(VK_IMAGE_TYPE_2D, _depthImage.imageFormat,
+                                 depthImageExtent, depthImageUsageFlags);
+  VmaAllocationCreateInfo depth_alloc_info = {
+      .usage = VMA_MEMORY_USAGE_GPU_ONLY,
+      .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+  };
+  VK_CHECK(vmaCreateImage(_allocator, &depth_image_info, &depth_alloc_info,
+                          &_depthImage.image, &_depthImage.allocation,
+                          nullptr));
+  _mainDeletionQueue.push_back([allocator = _allocator,
+                                image = _depthImage.image,
+                                allocation = _depthImage.allocation]() {
+    vmaDestroyImage(allocator, image, allocation);
+  });
+
+  VkImageViewCreateInfo depth_view_info = vkutils::imageview_create_info(
+      _depthImage.image, _depthImage.imageFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
+  vkCreateImageView(_device, &depth_view_info, nullptr, &_depthImage.imageView);
+  _mainDeletionQueue.push_back(
+      [device = _device, view = _depthImage.imageView]() {
         vkDestroyImageView(device, view, nullptr);
       });
 
@@ -376,6 +449,39 @@ bool Engine::init_commands() {
       vkDestroySemaphore(dev, sem1, nullptr);
     });
   }
+  return true;
+}
+
+bool Engine::init_graphics_pipeline() {
+  VkShaderModule vertex_module =
+      vkutils::load_shader_module("build/shaders/default.vert.spv", _device);
+  VkShaderModule fragment_module =
+      vkutils::load_shader_module("build/shaders/default.frag.spv", _device);
+  assert(vertex_module != VK_NULL_HANDLE);
+  assert(fragment_module != VK_NULL_HANDLE);
+
+  PipelineBuilder builder;
+  builder.set_shaders(vertex_module, VK_SHADER_STAGE_VERTEX_BIT);
+  builder.set_shaders(fragment_module, VK_SHADER_STAGE_FRAGMENT_BIT);
+  builder.set_color_attachment_format(_drawImage.imageFormat);
+  builder.set_depth_attachment_format(_depthImage.imageFormat);
+
+  VkPipelineLayoutCreateInfo layout_info = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+  };
+  VK_CHECK(vkCreatePipelineLayout(_device, &layout_info, nullptr,
+                                  &_graphicsPipelineLayout));
+  _graphicsPipeline = builder.build(_device, _graphicsPipelineLayout);
+
+  vkDestroyShaderModule(_device, vertex_module, nullptr);
+  vkDestroyShaderModule(_device, fragment_module, nullptr);
+  _mainDeletionQueue.push_back([device = _device,
+                                graphicsPipeline = _graphicsPipeline,
+                                pipelineLayout = _graphicsPipelineLayout]() {
+    vkDestroyPipeline(device, graphicsPipeline, nullptr);
+    vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+  });
+
   return true;
 }
 

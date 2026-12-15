@@ -1,4 +1,8 @@
 #include "utils.h"
+#include <cassert>
+#include <fmt/core.h>
+#include <fstream>
+#include <vector>
 
 namespace vkutils {
 
@@ -79,7 +83,8 @@ VkSemaphoreCreateInfo semaphore_create_info(VkSemaphoreCreateFlags flags) {
   return sem_info;
 };
 
-VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore, VkPipelineStageFlags2 stageMask) {
+VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore,
+                                            VkPipelineStageFlags2 stageMask) {
   VkSemaphoreSubmitInfo sem_submit_info = {
       .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
       .semaphore = semaphore,
@@ -128,4 +133,28 @@ void transition_image(VkCommandBuffer cmd, VkImage image,
 
   vkCmdPipelineBarrier2(cmd, &dep_info);
 };
+
+VkShaderModule load_shader_module(const std::string filePath, VkDevice device) {
+  std::ifstream file(filePath, std::ios::ate | std::ios::binary);
+  if (!file.is_open()) {
+    fmt::print("Failed to read shaders\n");
+    return VK_NULL_HANDLE;
+  }
+  size_t code_size = file.tellg();
+  assert(code_size % sizeof(u32) == 0);
+  std::vector<u32> shader_code(code_size / sizeof(u32));
+
+  file.seekg(0);
+  file.read(reinterpret_cast<char *>(shader_code.data()), code_size);
+
+  VkShaderModule shader_module;
+  VkShaderModuleCreateInfo shader_info = {
+      .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+      .codeSize = code_size,
+      .pCode = shader_code.data(),
+  };
+
+  VK_CHECK(vkCreateShaderModule(device, &shader_info, nullptr, &shader_module));
+  return shader_module;
+}
 }; // namespace vkutils

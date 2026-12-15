@@ -6,7 +6,7 @@ int main() {
 
   Engine engine;
   engine.init(1280, 720);
-  engine.draw();
+  engine.run();
 
   return 0;
 }

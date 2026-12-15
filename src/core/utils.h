@@ -18,4 +18,5 @@ VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore, VkPipelineSta
 VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain, VkSemaphore semaphore, VkFence fence, u32 timeout = 1000000000);
 
 void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout);
+VkShaderModule load_shader_module(const std::string filePath, VkDevice device);
 }; // namespace vkutils

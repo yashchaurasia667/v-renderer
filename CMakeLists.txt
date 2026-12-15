@@ -110,7 +110,7 @@ foreach(SHADER IN LISTS SHADER_SRC)
     COMMENT "Compiling shader: ${FILE_NAME}"
     VERBATIM
   )
-  list(APPPEND SPIRV_FILES "${SPIRV}")
+  list(APPEND SPIRV_FILES ${SPIRV})
 endforeach()
 
 add_custom_target(shaders DEPENDS ${SPIRV_FILES})
