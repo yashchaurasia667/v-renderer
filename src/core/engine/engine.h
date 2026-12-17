@@ -48,6 +48,7 @@ public:
 
   void run();
   void draw(VkCommandBuffer cmd);
+  GpuMeshBuffers upload_model(const std::vector<f32> &vertices, const std::vector<u32> &indices);
 
   ~Engine();
 
@@ -87,14 +88,11 @@ private:
   VkPipeline _graphicsPipeline{};
 
   ImmediateSubmit _immediate{};
-  VkBuffer _vertexBuffer;
-  VmaAllocation _vertexBufferAllocation;
 
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
   bool init_graphics_pipeline();
-  bool init_buffers();
 
   void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
   bool create_swapchain(u32 width, u32 height);

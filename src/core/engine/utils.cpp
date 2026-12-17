@@ -1,8 +1,10 @@
 #include "utils.h"
+#include "core/types.h"
 #include <cassert>
 #include <fmt/core.h>
 #include <fstream>
 #include <vector>
+#include <vulkan/vulkan_core.h>
 
 namespace vkutils {
 
@@ -156,5 +158,22 @@ VkShaderModule load_shader_module(const std::string filePath, VkDevice device) {
 
   VK_CHECK(vkCreateShaderModule(device, &shader_info, nullptr, &shader_module));
   return shader_module;
+}
+
+VkBufferCreateInfo buffer_create_info(size_t size, VkBufferUsageFlags usage) {
+  VkBufferCreateInfo buffer_info = {
+    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+    .size = size,
+    .usage = usage
+  };
+  return buffer_info;
+}
+
+VmaAllocationCreateInfo allocation_create_info(VmaAllocationCreateFlags flags) {
+  VmaAllocationCreateInfo alloc_info = {
+      .flags = flags,
+      .usage = VMA_MEMORY_USAGE_AUTO,
+  };
+  return alloc_info;
 }
 }; // namespace vkutils

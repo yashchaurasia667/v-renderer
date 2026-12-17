@@ -16,6 +16,7 @@ public:
   void set_color_attachment_format(VkFormat format);
   void set_depth_attachment_format(VkFormat format);
   void set_vertex_input_description(u32 stride, std::vector<VkVertexInputAttributeDescription> attributes);
+  void enable_depthtest(bool depthWriteEnable, VkCompareOp op);
 
 private:
   std::vector<VkPipelineShaderStageCreateInfo> _shaderStages{};

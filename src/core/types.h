@@ -28,3 +28,14 @@ struct AllocatedImage {
   VkExtent2D imageExtent{};
   VmaAllocation allocation{};
 };
+
+struct AllocatedBuffer {
+  VkBuffer buffer;
+  VmaAllocation allocation;
+  VmaAllocationInfo alloc_info;
+};
+
+struct GpuMeshBuffers {
+  AllocatedBuffer vertexBuffer;
+  AllocatedBuffer indexBuffer;
+};

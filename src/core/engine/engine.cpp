@@ -15,6 +15,7 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL
 debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
@@ -56,7 +57,10 @@ debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
 constexpr bool bUseValidationLayers = true;
 
 Engine *loadedEngine = nullptr;
-Engine &Engine::get() { return *loadedEngine; }
+Engine &Engine::get() {
+  assert(loadedEngine != nullptr);
+  return *loadedEngine;
+}
 
 Engine::~Engine() {
   if (_isInitialized)
@@ -197,13 +201,6 @@ void Engine::run() {
 
 void Engine::draw(VkCommandBuffer cmd) {
   VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
-  // VkImageSubresourceRange subresource_range =
-  // vkutils::image_subresource_range(VK_IMAGE_ASPECT_COLOR_BIT);
-  // vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
-  // VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); vkCmdClearColorImage(cmd,
-  // _drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear_color, 1,
-  // &subresource_range);
-
   vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color_attachment = {
@@ -214,6 +211,18 @@ void Engine::draw(VkCommandBuffer cmd) {
       .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
       .clearValue = {.color = clear_color},
   };
+
+  vkutils::transition_image(cmd, _depthImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+  VkRenderingAttachmentInfo depth_attachment = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+      .imageView = _depthImage.imageView,
+      .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+      .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+      .clearValue = {.depthStencil = {1.f, 0}},
+  };
+
   VkRenderingInfo rendering_info = {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
       .renderArea =
@@ -224,6 +233,7 @@ void Engine::draw(VkCommandBuffer cmd) {
       .layerCount = 1,
       .colorAttachmentCount = 1,
       .pColorAttachments = &color_attachment,
+      .pDepthAttachment = &depth_attachment,
   };
 
   vkCmdBeginRendering(cmd, &rendering_info);
@@ -243,9 +253,10 @@ void Engine::draw(VkCommandBuffer cmd) {
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-  VkDeviceSize offset = 0;
-  vkCmdBindVertexBuffers(cmd, 0, 1, &_vertexBuffer, &offset);
-  vkCmdDraw(cmd, 3, 1, 0, 0);
+  // VkDeviceSize offset = 0;
+  // vkCmdBindVertexBuffers(cmd, 0, 1, &_vertexBuffer.buffer, &offset);
+  // vkCmdBindIndexBuffer(cmd, _indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
+  vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
 
   vkCmdEndRendering(cmd);
 }
@@ -303,7 +314,6 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(init_swapchain());
   assert(init_commands());
   assert(init_graphics_pipeline());
-  assert(init_buffers());
 
   _isInitialized = true;
 }
@@ -553,6 +563,7 @@ bool Engine::init_graphics_pipeline() {
   builder.set_shaders(fragment_module, VK_SHADER_STAGE_FRAGMENT_BIT);
   builder.set_color_attachment_format(_drawImage.imageFormat);
   builder.set_depth_attachment_format(_depthImage.imageFormat);
+  builder.enable_depthtest(true, VK_COMPARE_OP_LESS);
 
   std::vector<VkVertexInputAttributeDescription> attributes = {
       {
@@ -588,65 +599,77 @@ bool Engine::init_graphics_pipeline() {
   return true;
 }
 
-bool Engine::init_buffers() {
-  // clang-format off
-  std::vector<f32> vertex_data = {
-    // position (vec3), color(vec3)
-    0.0f, -1.0f, 1.0f, 1.0f, 1.0f, 0.0f,
-    -1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f,
-    1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-  };
-  // clang-format on
-
-  // copy from cpu to gpu host visible memory
-  VkBuffer stagingBuffer;
-  VmaAllocation stagingBufferAllocation;
-  u32 copy_size = vertex_data.size() * sizeof(u32);
-
-  VkBufferCreateInfo buffer_info = {
-      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-      .size = copy_size,
-      .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-  };
-  VmaAllocationCreateInfo alloc_info = {
-      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-               VMA_ALLOCATION_CREATE_MAPPED_BIT,
-      .usage = VMA_MEMORY_USAGE_AUTO,
-  };
-  VmaAllocationInfo staging_buffer_alloc_info = {};
-  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &stagingBuffer,
-                  &stagingBufferAllocation, &staging_buffer_alloc_info);
-  memcpy(staging_buffer_alloc_info.pMappedData, vertex_data.data(),
-         staging_buffer_alloc_info.size);
-
-  // copy from host visible to device local mem
-  buffer_info.usage =
-      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-  alloc_info.flags = 0;
-  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &_vertexBuffer,
-                  &_vertexBufferAllocation, nullptr);
-  immediate_submit([srcBuffer = stagingBuffer, dstBuffer = _vertexBuffer, size = copy_size](VkCommandBuffer cmd) {
-    VkBufferCopy region = {
-        .srcOffset = 0,
-        .dstOffset = 0,
-        .size = size,
-    };
-    vkCmdCopyBuffer(cmd, srcBuffer, dstBuffer, 1, &region);
-  });
-
-  vmaDestroyBuffer(_allocator, stagingBuffer, stagingBufferAllocation);
-  _mainDeletionQueue.push_back(
-      [allocator = _allocator, vertexBuffer = _vertexBuffer,
-       vertexBufferAllocation = _vertexBufferAllocation]() {
-        vmaDestroyBuffer(allocator, vertexBuffer, vertexBufferAllocation);
-      });
-
-  return true;
-}
-
 // ------------------------
 // --- helper functions ---
 // ------------------------
+
+GpuMeshBuffers Engine::upload_model(const std::vector<f32> &vertices,
+                                    const std::vector<u32> &indices) {
+  size_t vertexSize = vertices.size() * sizeof(f32);
+  size_t indexSize = indices.size() * sizeof(u32);
+
+  VkBufferCreateInfo buffer_info = vkutils::buffer_create_info(
+      vertexSize + indexSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  VmaAllocationCreateInfo alloc_info = vkutils::allocation_create_info(
+      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+      VMA_ALLOCATION_CREATE_MAPPED_BIT);
+
+  AllocatedBuffer stagingBuffer;
+  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &stagingBuffer.buffer,
+                  &stagingBuffer.allocation, &stagingBuffer.alloc_info);
+
+  // copy data into the staging buffer
+  memcpy(stagingBuffer.alloc_info.pMappedData, vertices.data(), vertexSize);
+  memcpy(static_cast<char *>(stagingBuffer.alloc_info.pMappedData) + vertexSize,
+         indices.data(), indexSize);
+
+  // create vertex buffer
+  AllocatedBuffer vertexBuffer;
+  alloc_info.flags = 0;
+  buffer_info.size = vertexSize;
+  buffer_info.usage =
+      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &vertexBuffer.buffer,
+                  &vertexBuffer.allocation, &vertexBuffer.alloc_info);
+
+  // index buffer stuff
+
+  AllocatedBuffer indexBuffer;
+  alloc_info.flags = 0;
+  buffer_info.size = indexSize;
+  buffer_info.usage =
+      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &indexBuffer.buffer,
+                  &indexBuffer.allocation, &indexBuffer.alloc_info);
+
+  // copy stuff from staging buffer to the actual ones
+  VkBufferCopy copy_region = {
+      .srcOffset = 0,
+      .dstOffset = 0,
+      .size = vertexSize,
+  };
+  immediate_submit([&](VkCommandBuffer cmd) {
+    vkCmdCopyBuffer(cmd, stagingBuffer.buffer, vertexBuffer.buffer, 1,
+                    &copy_region);
+    copy_region.srcOffset = vertexSize;
+    copy_region.size = indexSize;
+    vkCmdCopyBuffer(cmd, stagingBuffer.buffer, indexBuffer.buffer, 1,
+                    &copy_region);
+  });
+  vmaDestroyBuffer(_allocator, stagingBuffer.buffer, stagingBuffer.allocation);
+
+  _mainDeletionQueue.push_back([allocator = _allocator,
+                                vertexBuffer = vertexBuffer,
+                                indexBuffer = indexBuffer]() {
+    vmaDestroyBuffer(allocator, vertexBuffer.buffer, vertexBuffer.allocation);
+    vmaDestroyBuffer(allocator, indexBuffer.buffer, indexBuffer.allocation);
+  });
+
+  GpuMeshBuffers meshBuffer;
+  meshBuffer.indexBuffer = indexBuffer;
+  meshBuffer.vertexBuffer = vertexBuffer;
+  return meshBuffer;
+}
 
 bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainDeletionQueue.flush();

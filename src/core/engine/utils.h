@@ -18,4 +18,6 @@ VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain, VkSe
 
 void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout);
 VkShaderModule load_shader_module(const std::string filePath, VkDevice device);
+VkBufferCreateInfo buffer_create_info(size_t size, VkBufferUsageFlags usage);
+VmaAllocationCreateInfo allocation_create_info(VmaAllocationCreateFlags flags);
 }; // namespace vkutils

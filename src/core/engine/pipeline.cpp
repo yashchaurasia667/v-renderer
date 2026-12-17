@@ -34,6 +34,14 @@ void PipelineBuilder::set_vertex_input_description(u32 stride, std::vector<VkVer
   _vertexInput.pVertexAttributeDescriptions = _vertexInputAttributes.data();
 }
 
+void PipelineBuilder::enable_depthtest(bool depthWriteEnable, VkCompareOp op) {
+  _depthStencil.depthTestEnable = VK_TRUE;
+  _depthStencil.depthWriteEnable = depthWriteEnable;
+  _depthStencil.depthCompareOp = op;
+  _depthStencil.minDepthBounds = 0.0f;
+  _depthStencil.maxDepthBounds = 1.0f;
+}
+
 void PipelineBuilder::clear() {
   _shaderStages.clear();
   _inputAssembly = {
