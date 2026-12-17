@@ -25,12 +25,18 @@ private:
 };
 
 struct FrameData {
-  VkCommandPool _commandPool;
-  VkCommandBuffer _commandBuffer;
+  VkCommandPool commandPool;
+  VkCommandBuffer commandBuffer;
 
-  VkSemaphore _swapchainSemaphore;
+  VkSemaphore swapchainSemaphore;
   // VkSemaphore _renderSemaphore;
-  VkFence _renderFence;
+  VkFence renderFence;
+};
+
+struct ImmediateSubmit {
+  VkCommandPool commandPool;
+  VkCommandBuffer commandBuffer;
+  VkFence fence;
 };
 
 class Engine {
@@ -80,11 +86,17 @@ private:
   VkPipelineLayout _graphicsPipelineLayout{};
   VkPipeline _graphicsPipeline{};
 
+  ImmediateSubmit _immediate{};
+  VkBuffer _vertexBuffer;
+  VmaAllocation _vertexBufferAllocation;
+
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
   bool init_graphics_pipeline();
+  bool init_buffers();
 
+  void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
   bool create_swapchain(u32 width, u32 height);
   FrameData &get_current_frame();
 };

@@ -4,7 +4,6 @@
 
 #include <core/types.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 class PipelineBuilder {
 public:
@@ -16,22 +15,25 @@ public:
   void set_shaders(VkShaderModule module, VkShaderStageFlagBits stage);
   void set_color_attachment_format(VkFormat format);
   void set_depth_attachment_format(VkFormat format);
+  void set_vertex_input_description(u32 stride, std::vector<VkVertexInputAttributeDescription> attributes);
 
 private:
   std::vector<VkPipelineShaderStageCreateInfo> _shaderStages{};
   VkPipelineInputAssemblyStateCreateInfo _inputAssembly{};
   VkPipelineRasterizationStateCreateInfo _rasterizer{};
   VkPipelineColorBlendAttachmentState _colorBlendAttachment{};
-  VkPipelineVertexInputStateCreateInfo _vertexInput{};
   VkPipelineTessellationStateCreateInfo _tessellation{};
   VkPipelineViewportStateCreateInfo _viewport{};
   VkPipelineMultisampleStateCreateInfo _multisample{};
   VkPipelineDepthStencilStateCreateInfo _depthStencil{};
   VkPipelineColorBlendStateCreateInfo _colorBlend{};
 
-  std::vector<VkDynamicState> _dynamicStates = {VK_DYNAMIC_STATE_VIEWPORT,
-                                                VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineVertexInputStateCreateInfo _vertexInput{};
+  VkVertexInputBindingDescription _vertexInputBinding{};
+  std::vector<VkVertexInputAttributeDescription> _vertexInputAttributes{};
+
   VkPipelineDynamicStateCreateInfo _dynamic{};
+  std::vector<VkDynamicState> _dynamicStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
 
   VkPipelineRenderingCreateInfo _renderInfo{};
   VkFormat _colorAttachmentFormat{};

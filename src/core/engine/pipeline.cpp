@@ -1,5 +1,4 @@
 #include "pipeline.h"
-#include <vulkan/vulkan_core.h>
 
 PipelineBuilder::PipelineBuilder() { clear(); }
 
@@ -19,6 +18,20 @@ void PipelineBuilder::set_shaders(VkShaderModule module,
       .module = module,
       .pName = "main",
   });
+}
+
+void PipelineBuilder::set_vertex_input_description(u32 stride, std::vector<VkVertexInputAttributeDescription> attributes) {
+  _vertexInputAttributes = std::move(attributes);
+  _vertexInputBinding = {
+      .binding = 0,
+      .stride = stride,
+      .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+  };
+
+  _vertexInput.vertexBindingDescriptionCount = 1;
+  _vertexInput.pVertexBindingDescriptions = &_vertexInputBinding;
+  _vertexInput.vertexAttributeDescriptionCount = static_cast<u32>(_vertexInputAttributes.size());
+  _vertexInput.pVertexAttributeDescriptions = _vertexInputAttributes.data();
 }
 
 void PipelineBuilder::clear() {
@@ -77,6 +90,8 @@ void PipelineBuilder::clear() {
       .pColorAttachmentFormats = &_colorAttachmentFormat,
       .depthAttachmentFormat = _depthAttachmentFormat,
   };
+  _vertexInputBinding = {};
+  _vertexInputAttributes.clear();
 }
 
 VkPipeline PipelineBuilder::build(VkDevice device, VkPipelineLayout layout) {

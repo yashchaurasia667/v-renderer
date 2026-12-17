@@ -2,7 +2,6 @@
 
 #include <core/types.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 namespace vkutils {
 VkImageCreateInfo image_create_info(VkImageType imagetype, VkFormat imageFormat, VkExtent3D imageExtent, VkImageUsageFlags usageFlags);

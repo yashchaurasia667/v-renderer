@@ -1,20 +1,57 @@
 #include "engine.h"
-#include "core/pipeline.h"
 
 #include <cassert>
+#include <core/engine/pipeline.h>
+#include <core/engine/utils.h>
 #include <core/types.h>
-#include <core/utils.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <cstring>
 #include <fmt/base.h>
 #include <fmt/core.h>
 
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL
+debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
+               VkDebugUtilsMessageTypeFlagsEXT messageType,
+               const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData,
+               void *pUserData) {
+
+  const char *severity = "UNKNOWN";
+  const char *color = "\033[0m";
+
+  if (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
+    severity = "ERROR";
+    color = "\033[31m"; // red
+  } else if (messageSeverity &
+             VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
+    severity = "WARN";
+    color = "\033[33m"; // yellow
+  } else if (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) {
+    severity = "INFO";
+    color = "\033[36m"; // cyan
+  } else if (messageSeverity &
+             VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT) {
+    severity = "VERBOSE";
+    color = "\033[90m"; // gray
+  }
+
+  const char *type = "GENERAL";
+  if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
+    type = "VALIDATION";
+  else if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
+    type = "PERF";
+
+  fmt::print("{}[VK {} | {}]\033[0m {}\n\n", color, severity, type,
+             pCallbackData->pMessage);
+
+  return VK_FALSE;
+}
 
 constexpr bool bUseValidationLayers = true;
 
@@ -40,12 +77,12 @@ void Engine::run() {
     }
 
     FrameData &curr_frame = _frames[_frameCounter % FRAMES_IN_FLIGHT];
-    VK_CHECK(vkWaitForFences(_device, 1, &curr_frame._renderFence, true,
-                             1000000000));
+    VK_CHECK(
+        vkWaitForFences(_device, 1, &curr_frame.renderFence, true, 1000000000));
 
     u32 img_index;
     VkAcquireNextImageInfoKHR acquire_info = vkutils::acquire_next_image_info(
-        _swapchain, curr_frame._swapchainSemaphore, VK_NULL_HANDLE);
+        _swapchain, curr_frame.swapchainSemaphore, VK_NULL_HANDLE);
 
     // handle swapchain resize
     VkResult res = vkAcquireNextImage2KHR(_device, &acquire_info, &img_index);
@@ -58,10 +95,10 @@ void Engine::run() {
       create_swapchain((u32)w, (u32)h);
       continue;
     }
-    VK_CHECK(vkResetFences(_device, 1, &curr_frame._renderFence));
+    VK_CHECK(vkResetFences(_device, 1, &curr_frame.renderFence));
     VkSemaphore &_renderSemaphore = _renderSemaphores[img_index];
 
-    auto cmd = curr_frame._commandBuffer;
+    auto cmd = curr_frame.commandBuffer;
     VkCommandBufferBeginInfo begin_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
@@ -128,7 +165,7 @@ void Engine::run() {
     };
     VkSemaphoreSubmitInfo swapchain_sem_submit_info =
         vkutils::semaphore_submit_info(
-            curr_frame._swapchainSemaphore,
+            curr_frame.swapchainSemaphore,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
     VkSemaphoreSubmitInfo render_sem_submit_info =
         vkutils::semaphore_submit_info(_renderSemaphore,
@@ -144,7 +181,7 @@ void Engine::run() {
         .pSignalSemaphoreInfos = &render_sem_submit_info,
     };
     vkQueueSubmit2(_graphicsQueue, 1, &queue_submit_info,
-                   curr_frame._renderFence);
+                   curr_frame.renderFence);
     VkPresentInfoKHR present_info = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .waitSemaphoreCount = 1,
@@ -205,8 +242,40 @@ void Engine::draw(VkCommandBuffer cmd) {
   };
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
+
+  VkDeviceSize offset = 0;
+  vkCmdBindVertexBuffers(cmd, 0, 1, &_vertexBuffer, &offset);
   vkCmdDraw(cmd, 3, 1, 0, 0);
+
   vkCmdEndRendering(cmd);
+}
+
+void Engine::immediate_submit(
+    std::function<void(VkCommandBuffer cmd)> &&function) {
+  VkCommandBuffer cmd = _immediate.commandBuffer;
+  vkResetFences(_device, 1, &_immediate.fence);
+  vkResetCommandBuffer(cmd, VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
+
+  VkCommandBufferBeginInfo begin_info = {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+  };
+  VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
+  // copy stuff
+  function(cmd);
+  VK_CHECK(vkEndCommandBuffer(cmd));
+
+  VkCommandBufferSubmitInfo cmd_submit_info = {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+      .commandBuffer = cmd,
+  };
+  VkSubmitInfo2 submit_info = {
+      .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+      .commandBufferInfoCount = 1,
+      .pCommandBufferInfos = &cmd_submit_info,
+  };
+  VK_CHECK(vkQueueSubmit2(_graphicsQueue, 1, &submit_info, _immediate.fence));
+  vkWaitForFences(_device, 1, &_immediate.fence, VK_TRUE, 1000000000);
 }
 
 // ----------------------
@@ -234,6 +303,7 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(init_swapchain());
   assert(init_commands());
   assert(init_graphics_pipeline());
+  assert(init_buffers());
 
   _isInitialized = true;
 }
@@ -247,7 +317,8 @@ bool Engine::init_vulkan() {
   auto instance_ret = builder.set_engine_name("V Render")
                           .set_app_name("V Render")
                           .require_api_version(1, 3, 0)
-                          .use_default_debug_messenger()
+                          .set_debug_callback(&debug_callback)
+                          // .use_default_debug_messenger()
                           .build();
   if (!instance_ret) {
     fmt::print("Failed to build vkb intance: {}\n",
@@ -432,23 +503,40 @@ bool Engine::init_commands() {
   VkSemaphoreCreateInfo semaphore_info = vkutils::semaphore_create_info();
 
   for (auto &frame : _frames) {
-    vkCreateCommandPool(_device, &pool_info, nullptr, &frame._commandPool);
+    VK_CHECK(
+        vkCreateCommandPool(_device, &pool_info, nullptr, &frame.commandPool));
 
-    alloc_info.commandPool = frame._commandPool,
-    vkAllocateCommandBuffers(_device, &alloc_info, &frame._commandBuffer);
-    vkCreateFence(_device, &fence_info, nullptr, &frame._renderFence);
+    alloc_info.commandPool = frame.commandPool,
+    vkAllocateCommandBuffers(_device, &alloc_info, &frame.commandBuffer);
+    VK_CHECK(vkCreateFence(_device, &fence_info, nullptr, &frame.renderFence));
 
-    vkCreateSemaphore(_device, &semaphore_info, nullptr,
-                      &frame._swapchainSemaphore);
+    VK_CHECK(vkCreateSemaphore(_device, &semaphore_info, nullptr,
+                               &frame.swapchainSemaphore));
 
-    _mainDeletionQueue.push_back([dev = _device, pool = frame._commandPool,
-                                  fence = frame._renderFence,
-                                  sem1 = frame._swapchainSemaphore]() {
-      vkDestroyCommandPool(dev, pool, nullptr);
-      vkDestroyFence(dev, fence, nullptr);
-      vkDestroySemaphore(dev, sem1, nullptr);
+    _mainDeletionQueue.push_back([device = _device, pool = frame.commandPool,
+                                  fence = frame.renderFence,
+                                  sem1 = frame.swapchainSemaphore]() {
+      vkDestroyCommandPool(device, pool, nullptr);
+      vkDestroyFence(device, fence, nullptr);
+      vkDestroySemaphore(device, sem1, nullptr);
     });
   }
+
+  // initialize immediate stuff
+  VK_CHECK(vkCreateCommandPool(_device, &pool_info, nullptr,
+                               &_immediate.commandPool));
+  alloc_info.commandPool = _immediate.commandPool;
+  vkAllocateCommandBuffers(_device, &alloc_info, &_immediate.commandBuffer);
+  fence_info.flags = 0;
+  VK_CHECK(vkCreateFence(_device, &fence_info, nullptr, &_immediate.fence));
+
+  _mainDeletionQueue.push_back([device = _device,
+                                commandPool = _immediate.commandPool,
+                                fence = _immediate.fence]() {
+    vkDestroyCommandPool(device, commandPool, nullptr);
+    vkDestroyFence(device, fence, nullptr);
+  });
+
   return true;
 }
 
@@ -466,6 +554,21 @@ bool Engine::init_graphics_pipeline() {
   builder.set_color_attachment_format(_drawImage.imageFormat);
   builder.set_depth_attachment_format(_depthImage.imageFormat);
 
+  std::vector<VkVertexInputAttributeDescription> attributes = {
+      {
+          .location = 0,
+          .binding = 0,
+          .format = VK_FORMAT_R32G32B32_SFLOAT,
+          .offset = 0,
+      },
+      {
+          .location = 1,
+          .binding = 0,
+          .format = VK_FORMAT_R32G32B32_SFLOAT,
+          .offset = 3 * sizeof(f32),
+      }};
+  builder.set_vertex_input_description(6 * sizeof(f32), attributes);
+
   VkPipelineLayoutCreateInfo layout_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
   };
@@ -481,6 +584,62 @@ bool Engine::init_graphics_pipeline() {
     vkDestroyPipeline(device, graphicsPipeline, nullptr);
     vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
   });
+
+  return true;
+}
+
+bool Engine::init_buffers() {
+  // clang-format off
+  std::vector<f32> vertex_data = {
+    // position (vec3), color(vec3)
+    0.0f, -1.0f, 1.0f, 1.0f, 1.0f, 0.0f,
+    -1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f,
+    1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+  };
+  // clang-format on
+
+  // copy from cpu to gpu host visible memory
+  VkBuffer stagingBuffer;
+  VmaAllocation stagingBufferAllocation;
+  u32 copy_size = vertex_data.size() * sizeof(u32);
+
+  VkBufferCreateInfo buffer_info = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+      .size = copy_size,
+      .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+  };
+  VmaAllocationCreateInfo alloc_info = {
+      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+               VMA_ALLOCATION_CREATE_MAPPED_BIT,
+      .usage = VMA_MEMORY_USAGE_AUTO,
+  };
+  VmaAllocationInfo staging_buffer_alloc_info = {};
+  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &stagingBuffer,
+                  &stagingBufferAllocation, &staging_buffer_alloc_info);
+  memcpy(staging_buffer_alloc_info.pMappedData, vertex_data.data(),
+         staging_buffer_alloc_info.size);
+
+  // copy from host visible to device local mem
+  buffer_info.usage =
+      VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+  alloc_info.flags = 0;
+  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &_vertexBuffer,
+                  &_vertexBufferAllocation, nullptr);
+  immediate_submit([srcBuffer = stagingBuffer, dstBuffer = _vertexBuffer, size = copy_size](VkCommandBuffer cmd) {
+    VkBufferCopy region = {
+        .srcOffset = 0,
+        .dstOffset = 0,
+        .size = size,
+    };
+    vkCmdCopyBuffer(cmd, srcBuffer, dstBuffer, 1, &region);
+  });
+
+  vmaDestroyBuffer(_allocator, stagingBuffer, stagingBufferAllocation);
+  _mainDeletionQueue.push_back(
+      [allocator = _allocator, vertexBuffer = _vertexBuffer,
+       vertexBufferAllocation = _vertexBufferAllocation]() {
+        vmaDestroyBuffer(allocator, vertexBuffer, vertexBufferAllocation);
+      });
 
   return true;
 }
