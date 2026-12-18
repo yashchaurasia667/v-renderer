@@ -13,6 +13,7 @@ int main() {
 
   engine.init(1280, 720);
   loader.load_model(path);
+  engine.add_to_draw_queue(loader.get_model(path));
 
   engine.run();
 

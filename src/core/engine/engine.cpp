@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <cstddef>
 #include <cstring>
 #include <fmt/base.h>
 #include <fmt/core.h>
@@ -253,10 +254,21 @@ void Engine::draw(VkCommandBuffer cmd) {
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
 
+  for (auto &model : _drawQueue) {
+    VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &model->meshBuffers.vertexBuffer.buffer,
+                           &offset);
+    vkCmdBindIndexBuffer(cmd, model->meshBuffers.indexBuffer.buffer, offset,
+                         VK_INDEX_TYPE_UINT32);
+    for (auto &mesh : model->meshes) {
+      vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
+    }
+  }
+
   // VkDeviceSize offset = 0;
   // vkCmdBindVertexBuffers(cmd, 0, 1, &_vertexBuffer.buffer, &offset);
   // vkCmdBindIndexBuffer(cmd, _indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
-  vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
+  // vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
 
   vkCmdEndRendering(cmd);
 }
@@ -570,15 +582,15 @@ bool Engine::init_graphics_pipeline() {
           .location = 0,
           .binding = 0,
           .format = VK_FORMAT_R32G32B32_SFLOAT,
-          .offset = 0,
+          .offset = offsetof(Vertex, pos),
       },
       {
           .location = 1,
           .binding = 0,
           .format = VK_FORMAT_R32G32B32_SFLOAT,
-          .offset = 3 * sizeof(f32),
+          .offset = offsetof(Vertex, normal),
       }};
-  builder.set_vertex_input_description(6 * sizeof(f32), attributes);
+  builder.set_vertex_input_description(sizeof(Vertex), attributes);
 
   VkPipelineLayoutCreateInfo layout_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -600,12 +612,12 @@ bool Engine::init_graphics_pipeline() {
 }
 
 // ------------------------
-// --- helper functions ---
+// --- API functions ---
 // ------------------------
 
-GpuMeshBuffers Engine::upload_model(const std::vector<f32> &vertices,
+GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
                                     const std::vector<u32> &indices) {
-  size_t vertexSize = vertices.size() * sizeof(f32);
+  size_t vertexSize = vertices.size() * sizeof(Vertex);
   size_t indexSize = indices.size() * sizeof(u32);
 
   VkBufferCreateInfo buffer_info = vkutils::buffer_create_info(
@@ -671,9 +683,16 @@ GpuMeshBuffers Engine::upload_model(const std::vector<f32> &vertices,
   return meshBuffer;
 }
 
+void Engine::add_to_draw_queue(const ModelData *model) {
+  _drawQueue.push_back(model);
+}
+
+// ------------------------
+// --- helper functions ---
+// ------------------------
+
 bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainDeletionQueue.flush();
-
   vkb::SwapchainBuilder builder{_chosenGPU, _device, _surface};
   _swapchainImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
 

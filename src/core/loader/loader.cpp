@@ -34,7 +34,7 @@ bool Loader::load_model(const std::filesystem::path filePath) {
   }
 
   ModelData model_data;
-  std::vector<f32> vertices;
+  std::vector<Vertex> vertices;
   std::vector<u32> indices;
 
   for (auto &mesh : asset->meshes) {
@@ -43,19 +43,28 @@ bool Loader::load_model(const std::filesystem::path filePath) {
     mesh_data.startIndex = indices.size();
 
     for (auto &primitive : mesh.primitives) {
-      auto attr = primitive.findAttribute("POSITION");
-      if (attr == primitive.attributes.end())
+      auto pos_attr = primitive.findAttribute("POSITION");
+      auto norm_attr = primitive.findAttribute("NORMAL");
+      if (pos_attr == primitive.attributes.end() ||
+          norm_attr == primitive.attributes.end())
         continue;
 
-      const auto &posAccessor = asset.get().accessors[attr->accessorIndex];
-      u32 baseVertex = vertices.size() / 3;
+      const auto &posAccessor = asset.get().accessors[pos_attr->accessorIndex];
+      const auto &normAccessor = asset.get().accessors[norm_attr->accessorIndex];
+      u32 baseVertex = vertices.size();
+      vertices.resize(baseVertex + posAccessor.count);
 
-      fastgltf::iterateAccessor<fastgltf::math::fvec3>(
-          asset.get(), posAccessor, [&](fastgltf::math::fvec3 v) {
-            vertices.push_back(v.x());
-            vertices.push_back(v.y());
-            vertices.push_back(v.z());
-          });
+      fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), posAccessor, [&](fastgltf::math::fvec3 v, size_t idx) {
+          vertices[baseVertex + idx].pos[0] = v.x();
+          vertices[baseVertex + idx].pos[1] = v.y();
+          vertices[baseVertex + idx].pos[2] = v.z();
+      });
+      fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
+          vertices[baseVertex + idx].normal[0] = n.x();
+          vertices[baseVertex + idx].normal[1] = n.y();
+          vertices[baseVertex + idx].normal[2] = n.z();
+      });
+
       if (primitive.indicesAccessor.has_value()) {
         const auto &indexAccessor =
             asset->accessors[primitive.indicesAccessor.value()];
@@ -73,4 +82,8 @@ bool Loader::load_model(const std::filesystem::path filePath) {
   _models[filePath.string()] = std::move(model_data);
 
   return true;
+}
+
+const ModelData *Loader::get_model(const std::filesystem::path filePath) {
+  return &_models[filePath.string()];
 }

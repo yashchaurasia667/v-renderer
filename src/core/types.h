@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
 #include <fmt/core.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vk_enum_string_helper.h>
@@ -38,4 +40,21 @@ struct AllocatedBuffer {
 struct GpuMeshBuffers {
   AllocatedBuffer vertexBuffer;
   AllocatedBuffer indexBuffer;
+};
+
+// move back to loader later (after making app)
+struct MeshData {
+  std::string name;
+  u32 startIndex;
+  u32 indexCount;
+};
+
+struct ModelData {
+  GpuMeshBuffers meshBuffers;
+  std::vector<MeshData> meshes;
+};
+
+struct Vertex {
+  f32 pos[3];
+  f32 normal[3];
 };

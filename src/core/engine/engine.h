@@ -48,7 +48,8 @@ public:
 
   void run();
   void draw(VkCommandBuffer cmd);
-  GpuMeshBuffers upload_model(const std::vector<f32> &vertices, const std::vector<u32> &indices);
+  GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
+  void add_to_draw_queue(const ModelData *model);
 
   ~Engine();
 
@@ -88,6 +89,9 @@ private:
   VkPipeline _graphicsPipeline{};
 
   ImmediateSubmit _immediate{};
+
+  // temporary fix for drawing multiple models hopefully
+  std::vector<const ModelData *> _drawQueue;
 
   bool init_vulkan();
   bool init_swapchain();
