@@ -1,21 +1,13 @@
-#include <filesystem>
-#include <iostream>
-
-#include <core/engine/engine.h>
-#include <core/loader/loader.h>
+#include "fmt/core.h"
+#include <core/app/renderer.h>
 
 int main() {
-  std::cout << "Hello renderer \n";
-
-  Engine engine;
-  Loader loader;
+  fmt::print("V-Render\n");
   std::filesystem::path path = "./assets/DamagedHelmet.glb";
 
-  engine.init(1280, 720);
-  loader.load_model(path);
-  engine.add_to_draw_queue(loader.get_model(path));
-
-  engine.run();
+  Renderer app;
+  app.load_model(path);
+  app.run();
 
   return 0;
 }

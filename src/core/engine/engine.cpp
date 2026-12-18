@@ -1,22 +1,23 @@
 #include "engine.h"
 
 #include <cassert>
+#include <cstddef>
+#include <cstring>
+
 #include <core/engine/pipeline.h>
 #include <core/engine/utils.h>
 #include <core/types.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
-
-#include <cstddef>
-#include <cstring>
 #include <fmt/base.h>
 #include <fmt/core.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL
 debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
@@ -63,6 +64,8 @@ Engine &Engine::get() {
   return *loadedEngine;
 }
 
+void Engine::request_resize() { _resizeRequested = true; }
+
 Engine::~Engine() {
   if (_isInitialized)
     vkDeviceWaitIdle(_device);
@@ -71,136 +74,39 @@ Engine::~Engine() {
   _mainDeletionQueue.flush();
 }
 
-void Engine::run() {
-  while (!quit) {
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-      if (event.type == SDL_EVENT_QUIT)
-        quit = true;
-      if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_Q)
-        quit = true;
-    }
-
-    FrameData &curr_frame = _frames[_frameCounter % FRAMES_IN_FLIGHT];
-    VK_CHECK(
-        vkWaitForFences(_device, 1, &curr_frame.renderFence, true, 1000000000));
-
-    u32 img_index;
-    VkAcquireNextImageInfoKHR acquire_info = vkutils::acquire_next_image_info(
-        _swapchain, curr_frame.swapchainSemaphore, VK_NULL_HANDLE);
-
-    // handle swapchain resize
-    VkResult res = vkAcquireNextImage2KHR(_device, &acquire_info, &img_index);
-    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) {
-      fmt::print("resize detected swapchain rejected\n");
-      VK_CHECK(vkDeviceWaitIdle(_device));
-
-      int w, h;
-      SDL_GetWindowSizeInPixels(_window, &w, &h);
-      create_swapchain((u32)w, (u32)h);
-      continue;
-    }
-    VK_CHECK(vkResetFences(_device, 1, &curr_frame.renderFence));
-    VkSemaphore &_renderSemaphore = _renderSemaphores[img_index];
-
-    auto cmd = curr_frame.commandBuffer;
-    VkCommandBufferBeginInfo begin_info = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-    };
-    VK_CHECK(vkResetCommandBuffer(cmd, 0));
-    VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
-
-    draw(cmd);
-
-    vkutils::transition_image(cmd, _drawImage.image,
-                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    vkutils::transition_image(cmd, _swapchainImages[img_index],
-                              VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-
-    VkImageBlit2 blit_region = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
-        .srcSubresource =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .mipLevel = 0,
-                .baseArrayLayer = 0,
-                .layerCount = 1,
-            },
-        .srcOffsets =
-            {
-                {0, 0, 0},
-                {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
-            },
-        .dstSubresource =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .mipLevel = 0,
-                .baseArrayLayer = 0,
-                .layerCount = 1,
-            },
-        .dstOffsets =
-            {
-                {0, 0, 0},
-                {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
-            },
-    };
-    VkBlitImageInfo2 blit_info = {
-        .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
-        .srcImage = _drawImage.image,
-        .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        .dstImage = _swapchainImages[img_index],
-        .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        .regionCount = 1,
-        .pRegions = &blit_region,
-        .filter = VK_FILTER_LINEAR,
-    };
-    vkCmdBlitImage2(cmd, &blit_info);
-
-    vkutils::transition_image(cmd, _swapchainImages[img_index],
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-    vkEndCommandBuffer(cmd);
-
-    VkCommandBufferSubmitInfo cmd_submit_info = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-        .commandBuffer = cmd,
-    };
-    VkSemaphoreSubmitInfo swapchain_sem_submit_info =
-        vkutils::semaphore_submit_info(
-            curr_frame.swapchainSemaphore,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-    VkSemaphoreSubmitInfo render_sem_submit_info =
-        vkutils::semaphore_submit_info(_renderSemaphore,
-                                       VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
-    VkSubmitInfo2 queue_submit_info = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-        .flags = 0,
-        .waitSemaphoreInfoCount = 1,
-        .pWaitSemaphoreInfos = &swapchain_sem_submit_info,
-        .commandBufferInfoCount = 1,
-        .pCommandBufferInfos = &cmd_submit_info,
-        .signalSemaphoreInfoCount = 1,
-        .pSignalSemaphoreInfos = &render_sem_submit_info,
-    };
-    vkQueueSubmit2(_graphicsQueue, 1, &queue_submit_info,
-                   curr_frame.renderFence);
-    VkPresentInfoKHR present_info = {
-        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &_renderSemaphore,
-        .swapchainCount = 1,
-        .pSwapchains = &_swapchain,
-        .pImageIndices = &img_index,
-    };
-    vkQueuePresentKHR(_graphicsQueue, &present_info);
-    _frameCounter++;
+void Engine::drawFrame(std::unordered_map<std::string, DrawData> *models,
+                       Camera &camera) {
+  if (_resizeRequested) {
+    resize_swapchain();
+    return;
   }
-}
 
-void Engine::draw(VkCommandBuffer cmd) {
+  FrameData &curr_frame = _frames[_frameCounter % FRAMES_IN_FLIGHT];
+  VK_CHECK(
+      vkWaitForFences(_device, 1, &curr_frame.renderFence, true, 1000000000));
+
+  u32 img_index;
+  VkAcquireNextImageInfoKHR acquire_info = vkutils::acquire_next_image_info(
+      _swapchain, curr_frame.swapchainSemaphore, VK_NULL_HANDLE);
+
+  // handle swapchain resize
+  VkResult res = vkAcquireNextImage2KHR(_device, &acquire_info, &img_index);
+  if (res == VK_ERROR_OUT_OF_DATE_KHR) {
+    resize_swapchain();
+    return;
+  }
+
+  VK_CHECK(vkResetFences(_device, 1, &curr_frame.renderFence));
+  VkSemaphore &_renderSemaphore = _renderSemaphores[img_index];
+
+  auto cmd = curr_frame.commandBuffer;
+  VkCommandBufferBeginInfo begin_info = {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+  };
+  VK_CHECK(vkResetCommandBuffer(cmd, 0));
+  VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
+
   VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
   vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -254,23 +160,117 @@ void Engine::draw(VkCommandBuffer cmd) {
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-  for (auto &model : _drawQueue) {
+  float aspect = static_cast<float>(_swapchainExtent.width) /
+                 static_cast<float>(_swapchainExtent.height);
+  PushConstants pc = {
+      .viewProj = camera.get_proj(aspect) * camera.get_view(),
+  };
+
+  for (auto &kv : *models) {
     VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &model->meshBuffers.vertexBuffer.buffer,
+    auto &model = kv.second;
+    pc.model = model.model;
+
+    vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT,
+                       0, sizeof(PushConstants), &pc);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &model.meshBuffers.vertexBuffer.buffer,
                            &offset);
-    vkCmdBindIndexBuffer(cmd, model->meshBuffers.indexBuffer.buffer, offset,
+    vkCmdBindIndexBuffer(cmd, model.meshBuffers.indexBuffer.buffer, offset,
                          VK_INDEX_TYPE_UINT32);
-    for (auto &mesh : model->meshes) {
+    for (auto &mesh : model.meshes) {
       vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
     }
   }
 
-  // VkDeviceSize offset = 0;
-  // vkCmdBindVertexBuffers(cmd, 0, 1, &_vertexBuffer.buffer, &offset);
-  // vkCmdBindIndexBuffer(cmd, _indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
-  // vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
-
   vkCmdEndRendering(cmd);
+
+  vkutils::transition_image(cmd, _drawImage.image,
+                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  vkutils::transition_image(cmd, _swapchainImages[img_index],
+                            VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+  VkImageBlit2 blit_region = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+      .srcSubresource =
+          {
+              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+              .mipLevel = 0,
+              .baseArrayLayer = 0,
+              .layerCount = 1,
+          },
+      .srcOffsets =
+          {
+              {0, 0, 0},
+              {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+          },
+      .dstSubresource =
+          {
+              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+              .mipLevel = 0,
+              .baseArrayLayer = 0,
+              .layerCount = 1,
+          },
+      .dstOffsets =
+          {
+              {0, 0, 0},
+              {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+          },
+  };
+  VkBlitImageInfo2 blit_info = {
+      .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+      .srcImage = _drawImage.image,
+      .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      .dstImage = _swapchainImages[img_index],
+      .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .regionCount = 1,
+      .pRegions = &blit_region,
+      .filter = VK_FILTER_LINEAR,
+  };
+  vkCmdBlitImage2(cmd, &blit_info);
+
+  vkutils::transition_image(cmd, _swapchainImages[img_index],
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+  vkEndCommandBuffer(cmd);
+
+  VkCommandBufferSubmitInfo cmd_submit_info = {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+      .commandBuffer = cmd,
+  };
+  VkSemaphoreSubmitInfo swapchain_sem_submit_info =
+      vkutils::semaphore_submit_info(
+          curr_frame.swapchainSemaphore,
+          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+  VkSemaphoreSubmitInfo render_sem_submit_info = vkutils::semaphore_submit_info(
+      _renderSemaphore, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+  VkSubmitInfo2 queue_submit_info = {
+      .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+      .flags = 0,
+      .waitSemaphoreInfoCount = 1,
+      .pWaitSemaphoreInfos = &swapchain_sem_submit_info,
+      .commandBufferInfoCount = 1,
+      .pCommandBufferInfos = &cmd_submit_info,
+      .signalSemaphoreInfoCount = 1,
+      .pSignalSemaphoreInfos = &render_sem_submit_info,
+  };
+  vkQueueSubmit2(_graphicsQueue, 1, &queue_submit_info, curr_frame.renderFence);
+  VkPresentInfoKHR present_info = {
+      .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+      .waitSemaphoreCount = 1,
+      .pWaitSemaphores = &_renderSemaphore,
+      .swapchainCount = 1,
+      .pSwapchains = &_swapchain,
+      .pImageIndices = &img_index,
+  };
+  auto present_res = vkQueuePresentKHR(_graphicsQueue, &present_info);
+  if (present_res == VK_ERROR_OUT_OF_DATE_KHR ||
+      present_res == VK_SUBOPTIMAL_KHR) {
+    _resizeRequested = true;
+  }
+
+  _frameCounter++;
 }
 
 void Engine::immediate_submit(
@@ -592,8 +592,15 @@ bool Engine::init_graphics_pipeline() {
       }};
   builder.set_vertex_input_description(sizeof(Vertex), attributes);
 
+  VkPushConstantRange push_constant_range = {
+      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+      .offset = 0,
+      .size = sizeof(PushConstants),
+  };
   VkPipelineLayoutCreateInfo layout_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+      .pushConstantRangeCount = 1,
+      .pPushConstantRanges = &push_constant_range,
   };
   VK_CHECK(vkCreatePipelineLayout(_device, &layout_info, nullptr,
                                   &_graphicsPipelineLayout));
@@ -683,13 +690,21 @@ GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
   return meshBuffer;
 }
 
-void Engine::add_to_draw_queue(const ModelData *model) {
-  _drawQueue.push_back(model);
-}
-
 // ------------------------
 // --- helper functions ---
 // ------------------------
+
+void Engine::resize_swapchain() {
+  fmt::print("resize detected swapchain rejected\n");
+  VK_CHECK(vkDeviceWaitIdle(_device));
+
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(_window, &w, &h);
+  if (w > 0 && h > 0) {
+    create_swapchain(static_cast<u32>(w), static_cast<u32>(h));
+    _resizeRequested = false;
+  }
+}
 
 bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainDeletionQueue.flush();

@@ -1,9 +1,12 @@
 #pragma once
 
+#include "glm/ext/matrix_float4x4.hpp"
 #include <cstdint>
 #include <vector>
 
 #include <fmt/core.h>
+#include <fmt/format.h>
+
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vk_enum_string_helper.h>
 #include <vulkan/vulkan.h>
@@ -17,11 +20,17 @@
     }                                                                          \
   } while (0);
 
+typedef uint64_t u64;
 typedef uint32_t u32;
 typedef uint16_t u16;
 typedef int32_t i32;
 typedef int16_t i16;
 typedef float f32;
+
+template <typename... Args>
+inline void show_error(fmt::format_string<Args...> fmt_str, Args &&...args) {
+  fmt::print("\033[31m[ERROR]\033[0m {}\n", fmt::format(fmt_str, std::forward<Args>(args)...));
+}
 
 struct AllocatedImage {
   VkImage image{};
@@ -42,19 +51,25 @@ struct GpuMeshBuffers {
   AllocatedBuffer indexBuffer;
 };
 
-// move back to loader later (after making app)
+struct Vertex {
+  f32 pos[3];
+  f32 normal[3];
+};
+
 struct MeshData {
   std::string name;
   u32 startIndex;
   u32 indexCount;
 };
 
-struct ModelData {
-  GpuMeshBuffers meshBuffers;
+struct CpuModelData {
+  std::vector<Vertex> vertices;
+  std::vector<u32> indices;
   std::vector<MeshData> meshes;
 };
 
-struct Vertex {
-  f32 pos[3];
-  f32 normal[3];
+struct DrawData {
+  glm::mat4 model;
+  GpuMeshBuffers meshBuffers;
+  std::vector<MeshData> meshes;
 };

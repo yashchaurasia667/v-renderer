@@ -1,5 +1,6 @@
 #pragma once
 
+#include <core/app/camera.h>
 #include <core/types.h>
 
 #include <deque>
@@ -39,25 +40,30 @@ struct ImmediateSubmit {
   VkFence fence;
 };
 
+struct PushConstants {
+  glm::mat4 model;
+  glm::mat4 viewProj;
+};
+
 class Engine {
 public:
   bool _isInitialized{false};
 
+  ~Engine();
   static Engine &get();
+  void request_resize();
   void init(i32 windowWidth, i32 windowHeight);
 
-  void run();
-  void draw(VkCommandBuffer cmd);
+  void drawFrame(std::unordered_map<std::string, DrawData> *models, Camera &camera);
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
-  void add_to_draw_queue(const ModelData *model);
-
-  ~Engine();
 
 private:
   DeletionQueue _mainDeletionQueue;
   DeletionQueue _swapchainDeletionQueue;
 
   bool quit{false};
+  bool _resizeRequested{false};
+
   SDL_Window *_window{nullptr};
   VkExtent2D _windowExtent{};
 
@@ -90,9 +96,6 @@ private:
 
   ImmediateSubmit _immediate{};
 
-  // temporary fix for drawing multiple models hopefully
-  std::vector<const ModelData *> _drawQueue;
-
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
@@ -100,5 +103,6 @@ private:
 
   void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
   bool create_swapchain(u32 width, u32 height);
+  void resize_swapchain();
   FrameData &get_current_frame();
 };
