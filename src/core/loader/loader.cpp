@@ -134,7 +134,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     sampler.addressModeU = extract_wrap(gltf_sampler.wrapS);
     sampler.addressModeV = extract_wrap(gltf_sampler.wrapT);
     sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler.anisotropyEnable = VK_TRUE;
+    sampler.anisotropyEnable = VK_FALSE;
     sampler.maxAnisotropy = 8.0f;
     model_data.samplers.push_back(sampler);
   }

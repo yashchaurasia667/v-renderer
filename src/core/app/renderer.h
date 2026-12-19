@@ -19,7 +19,7 @@ public:
   static Renderer &get();
 
   void run();
-  void load_model(const std::filesystem::path filePath);
+  void load_model(const std::filesystem::path &filePath);
 
 private:
   bool quit{false};

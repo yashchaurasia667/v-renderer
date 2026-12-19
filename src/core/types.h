@@ -11,13 +11,13 @@
 #include <vulkan/vk_enum_string_helper.h>
 #include <vulkan/vulkan.h>
 
-#define VK_CHECK(x)                                                                                \
-  do {                                                                                             \
-    VkResult err = x;                                                                              \
-    if (err) {                                                                                     \
-      fmt::print("Detected Vulkan Error: {}", string_VkResult(err));                               \
-      abort();                                                                                     \
-    }                                                                                              \
+#define VK_CHECK(x)                                                                                                    \
+  do {                                                                                                                 \
+    VkResult err = x;                                                                                                  \
+    if (err) {                                                                                                         \
+      fmt::print("Detected Vulkan Error: {}", string_VkResult(err));                                                   \
+      abort();                                                                                                         \
+    }                                                                                                                  \
   } while (0);
 
 typedef uint64_t u64;
@@ -28,8 +28,7 @@ typedef int32_t i32;
 typedef int16_t i16;
 typedef float f32;
 
-template <typename... Args>
-inline void show_error(fmt::format_string<Args...> fmt_str, Args &&...args) {
+template <typename... Args> inline void show_error(fmt::format_string<Args...> fmt_str, Args &&...args) {
   fmt::print("\033[31m[ERROR]\033[0m {}\n", fmt::format(fmt_str, std::forward<Args>(args)...));
 }
 
@@ -103,4 +102,6 @@ struct DrawData {
   glm::mat4 model{};
   GpuMeshBuffers meshBuffers{};
   std::vector<MeshData> meshes{};
+  std::vector<Texture> textures;
+  std::vector<VkDescriptorSet> materialSets;
 };

@@ -16,9 +16,7 @@ constexpr int FRAMES_IN_FLIGHT = 2;
 
 class DeletionQueue {
  public:
-  void push_back(const std::function<void()> &fn) {
-    deletors.push_back(fn);
-  }
+  void push_back(const std::function<void()> &fn) { deletors.push_back(fn); }
   void flush() {
     for (auto fn = deletors.rbegin(); fn != deletors.rend(); fn++) {
       (*fn)();
@@ -58,6 +56,12 @@ struct SceneData {
   float _pad;
 };
 
+struct GrowableDescriptorPool {
+  std::vector<VkDescriptorPool> filled, ready;
+  u32 setsPerPool;
+  f32 multiplicativeFactor;
+};
+
 class Engine {
  public:
   bool _isInitialized{false};
@@ -69,6 +73,9 @@ class Engine {
 
   void draw_frame(std::unordered_map<std::string, DrawData> *models, Camera &camera);
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
+  Texture upload_texture(const CpuImageData &imageData);
+  VkDescriptorSet create_descriptor_set();
+  VkDescriptorSet create_material_set(VkImageView imageView, VkSampler sampler);
   VkSampler get_or_create_sampler(Sampler key);
 
  private:
@@ -108,8 +115,12 @@ class Engine {
   VkPipelineLayout _graphicsPipelineLayout{};
   VkPipeline _graphicsPipeline{};
 
-  VkDescriptorSetLayout _descriptorLayout{};
-  VkDescriptorPool _descriptorPool;
+  VkDescriptorPool _uniformPool;
+  GrowableDescriptorPool _materialPool{
+    .setsPerPool = 16,
+    .multiplicativeFactor = 2,
+  };
+  VkDescriptorSetLayout _globalSetLayout{}, _materialSetLayout{};
 
   ImmediateSubmit _immediate{};
   std::map<Sampler, VkSampler> _samplerCache{};
@@ -121,8 +132,10 @@ class Engine {
   bool init_descriptors();
 
   FrameData &get_current_frame();
+  VkDescriptorPool get_pool();
   void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
 
   bool create_swapchain(u32 width, u32 height);
+  VkDescriptorPool create_descriptor_pool(VkDescriptorType type, u32 setsPerPool);
   void resize_swapchain();
 };

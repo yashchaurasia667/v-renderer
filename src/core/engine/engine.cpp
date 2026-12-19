@@ -18,11 +18,12 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
-static VKAPI_ATTR VkBool32 VKAPI_CALL
-debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
-               VkDebugUtilsMessageTypeFlagsEXT messageType,
-               const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData) {
+static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
+  VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
+  const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData
+) {
 
   const char *severity = "UNKNOWN";
   const char *color = "\033[0m";
@@ -42,10 +43,11 @@ debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
   }
 
   const char *type = "GENERAL";
-  if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
+  if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) {
     type = "VALIDATION";
-  else if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
+  } else if (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) {
     type = "PERF";
+  }
 
   fmt::print("{}[VK {} | {}]\033[0m {}\n\n", color, severity, type, pCallbackData->pMessage);
 
@@ -60,13 +62,12 @@ Engine &Engine::get() {
   return *loadedEngine;
 }
 
-void Engine::request_resize() {
-  _resizeRequested = true;
-}
+void Engine::request_resize() { _resizeRequested = true; }
 
 Engine::~Engine() {
-  if (_isInitialized)
+  if (_isInitialized) {
     vkDeviceWaitIdle(_device);
+  }
 
   _swapchainDeletionQueue.flush();
   _mainDeletionQueue.flush();
@@ -83,7 +84,7 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
 
   u32 img_index;
   VkAcquireNextImageInfoKHR acquire_info =
-      vkutils::acquire_next_image_info(_swapchain, curr_frame.swapchainSemaphore, VK_NULL_HANDLE);
+    vkutils::acquire_next_image_info(_swapchain, curr_frame.swapchainSemaphore, VK_NULL_HANDLE);
 
   // handle swapchain resize
   VkResult res = vkAcquireNextImage2KHR(_device, &acquire_info, &img_index);
@@ -97,169 +98,176 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
 
   auto cmd = curr_frame.commandBuffer;
   VkCommandBufferBeginInfo begin_info = {
-      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-      .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
   };
   VK_CHECK(vkResetCommandBuffer(cmd, 0));
   VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
 
   VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
-  vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
-                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color_attachment = {
-      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-      .imageView = _drawImage.imageView,
-      .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-      .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-      .clearValue = {.color = clear_color},
+    .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+    .imageView = _drawImage.imageView,
+    .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+    .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+    .clearValue = {.color = clear_color},
   };
 
-  vkutils::transition_image(cmd, _depthImage.image, VK_IMAGE_LAYOUT_UNDEFINED,
-                            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+  vkutils::transition_image(
+    cmd, _depthImage.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+  );
   VkRenderingAttachmentInfo depth_attachment = {
-      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-      .imageView = _depthImage.imageView,
-      .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-      .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-      .clearValue = {.depthStencil = {1.f, 0}},
+    .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+    .imageView = _depthImage.imageView,
+    .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+    .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+    .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+    .clearValue = {.depthStencil = {1.f, 0}},
   };
 
   VkRenderingInfo rendering_info = {
-      .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-      .renderArea =
-          VkRect2D{
-              .offset = {0, 0},
-              .extent = _swapchainExtent,
-          },
-      .layerCount = 1,
-      .colorAttachmentCount = 1,
-      .pColorAttachments = &color_attachment,
-      .pDepthAttachment = &depth_attachment,
+    .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+    .renderArea =
+      VkRect2D{
+        .offset = {0, 0},
+        .extent = _swapchainExtent,
+      },
+    .layerCount = 1,
+    .colorAttachmentCount = 1,
+    .pColorAttachments = &color_attachment,
+    .pDepthAttachment = &depth_attachment,
   };
 
   vkCmdBeginRendering(cmd, &rendering_info);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipeline);
   VkViewport viewport = {
-      .x = 0,
-      .y = 0,
-      .width = static_cast<float>(_swapchainExtent.width),
-      .height = static_cast<float>(_swapchainExtent.height),
-      .minDepth = 0.f,
-      .maxDepth = 1.f,
+    .x = 0,
+    .y = 0,
+    .width = static_cast<float>(_swapchainExtent.width),
+    .height = static_cast<float>(_swapchainExtent.height),
+    .minDepth = 0.f,
+    .maxDepth = 1.f,
   };
   VkRect2D scissor = {
-      .offset = {0, 0},
-      .extent = _swapchainExtent,
+    .offset = {0, 0},
+    .extent = _swapchainExtent,
   };
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-  float aspect =
-      static_cast<float>(_swapchainExtent.width) / static_cast<float>(_swapchainExtent.height);
+  float aspect = static_cast<float>(_swapchainExtent.width) / static_cast<float>(_swapchainExtent.height);
   SceneData sc = {
-      .view = camera.get_view(),
-      .proj = camera.get_proj(aspect),
-      .viewProj = camera.get_proj(aspect) * camera.get_view(),
-      .cameraPos = camera.pos,
+    .view = camera.get_view(),
+    .proj = camera.get_proj(aspect),
+    .viewProj = camera.get_proj(aspect) * camera.get_view(),
+    .cameraPos = camera.pos,
   };
   memcpy(curr_frame.uniformBuffer.alloc_info.pMappedData, &sc, sizeof(SceneData));
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1,
-                          &curr_frame.descriptorSet, 0, nullptr);
+  vkCmdBindDescriptorSets(
+    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
+  );
 
   for (auto &kv : *models) {
     VkDeviceSize offset = 0;
     auto &model = kv.second;
     PushConstants pc = {
-        .model = glm::rotate(model.model, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+      .model = glm::rotate(model.model, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
     };
 
-    vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0,
-                       sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants), &pc);
     vkCmdBindVertexBuffers(cmd, 0, 1, &model.meshBuffers.vertexBuffer.buffer, &offset);
     vkCmdBindIndexBuffer(cmd, model.meshBuffers.indexBuffer.buffer, offset, VK_INDEX_TYPE_UINT32);
     for (auto &mesh : model.meshes) {
+      if (mesh.materialIndex >= 0 && model.materialSets[mesh.materialIndex] != VK_NULL_HANDLE) {
+        vkCmdBindDescriptorSets(
+          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &model.materialSets[mesh.materialIndex],
+          0, nullptr
+        );
+      }
       vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
     }
   }
 
   vkCmdEndRendering(cmd);
 
-  vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-  vkutils::transition_image(cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_UNDEFINED,
-                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  vkutils::transition_image(
+    cmd, _drawImage.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+  );
+  vkutils::transition_image(
+    cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+  );
 
   VkImageBlit2 blit_region = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
-      .srcSubresource =
-          {
-              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-              .mipLevel = 0,
-              .baseArrayLayer = 0,
-              .layerCount = 1,
-          },
-      .srcOffsets =
-          {
-              {0, 0, 0},
-              {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
-          },
-      .dstSubresource =
-          {
-              .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-              .mipLevel = 0,
-              .baseArrayLayer = 0,
-              .layerCount = 1,
-          },
-      .dstOffsets =
-          {
-              {0, 0, 0},
-              {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
-          },
+    .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+    .srcSubresource =
+      {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = 0,
+        .baseArrayLayer = 0,
+        .layerCount = 1,
+      },
+    .srcOffsets =
+      {
+        {0, 0, 0},
+        {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+      },
+    .dstSubresource =
+      {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = 0,
+        .baseArrayLayer = 0,
+        .layerCount = 1,
+      },
+    .dstOffsets = {
+      {0, 0, 0},
+      {(i32)_swapchainExtent.width, (i32)_swapchainExtent.height, 1},
+    },
   };
   VkBlitImageInfo2 blit_info = {
-      .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
-      .srcImage = _drawImage.image,
-      .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-      .dstImage = _swapchainImages[img_index],
-      .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .regionCount = 1,
-      .pRegions = &blit_region,
-      .filter = VK_FILTER_LINEAR,
+    .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+    .srcImage = _drawImage.image,
+    .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    .dstImage = _swapchainImages[img_index],
+    .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+    .regionCount = 1,
+    .pRegions = &blit_region,
+    .filter = VK_FILTER_LINEAR,
   };
   vkCmdBlitImage2(cmd, &blit_info);
 
-  vkutils::transition_image(cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+  vkutils::transition_image(
+    cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+  );
   vkEndCommandBuffer(cmd);
 
   VkCommandBufferSubmitInfo cmd_submit_info = {
-      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-      .commandBuffer = cmd,
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+    .commandBuffer = cmd,
   };
-  VkSemaphoreSubmitInfo swapchain_sem_submit_info = vkutils::semaphore_submit_info(
-      curr_frame.swapchainSemaphore, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+  VkSemaphoreSubmitInfo swapchain_sem_submit_info =
+    vkutils::semaphore_submit_info(curr_frame.swapchainSemaphore, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
   VkSemaphoreSubmitInfo render_sem_submit_info =
-      vkutils::semaphore_submit_info(_renderSemaphore, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+    vkutils::semaphore_submit_info(_renderSemaphore, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
   VkSubmitInfo2 queue_submit_info = {
-      .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-      .flags = 0,
-      .waitSemaphoreInfoCount = 1,
-      .pWaitSemaphoreInfos = &swapchain_sem_submit_info,
-      .commandBufferInfoCount = 1,
-      .pCommandBufferInfos = &cmd_submit_info,
-      .signalSemaphoreInfoCount = 1,
-      .pSignalSemaphoreInfos = &render_sem_submit_info,
+    .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+    .flags = 0,
+    .waitSemaphoreInfoCount = 1,
+    .pWaitSemaphoreInfos = &swapchain_sem_submit_info,
+    .commandBufferInfoCount = 1,
+    .pCommandBufferInfos = &cmd_submit_info,
+    .signalSemaphoreInfoCount = 1,
+    .pSignalSemaphoreInfos = &render_sem_submit_info,
   };
   vkQueueSubmit2(_graphicsQueue, 1, &queue_submit_info, curr_frame.renderFence);
   VkPresentInfoKHR present_info = {
-      .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-      .waitSemaphoreCount = 1,
-      .pWaitSemaphores = &_renderSemaphore,
-      .swapchainCount = 1,
-      .pSwapchains = &_swapchain,
-      .pImageIndices = &img_index,
+    .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+    .waitSemaphoreCount = 1,
+    .pWaitSemaphores = &_renderSemaphore,
+    .swapchainCount = 1,
+    .pSwapchains = &_swapchain,
+    .pImageIndices = &img_index,
   };
   auto present_res = vkQueuePresentKHR(_graphicsQueue, &present_info);
   if (present_res == VK_ERROR_OUT_OF_DATE_KHR || present_res == VK_SUBOPTIMAL_KHR) {
@@ -275,8 +283,8 @@ void Engine::immediate_submit(std::function<void(VkCommandBuffer cmd)> &&functio
   vkResetCommandBuffer(cmd, VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
 
   VkCommandBufferBeginInfo begin_info = {
-      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-      .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
   };
   VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
   // copy stuff
@@ -284,13 +292,13 @@ void Engine::immediate_submit(std::function<void(VkCommandBuffer cmd)> &&functio
   VK_CHECK(vkEndCommandBuffer(cmd));
 
   VkCommandBufferSubmitInfo cmd_submit_info = {
-      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-      .commandBuffer = cmd,
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+    .commandBuffer = cmd,
   };
   VkSubmitInfo2 submit_info = {
-      .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-      .commandBufferInfoCount = 1,
-      .pCommandBufferInfos = &cmd_submit_info,
+    .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+    .commandBufferInfoCount = 1,
+    .pCommandBufferInfos = &cmd_submit_info,
   };
   VK_CHECK(vkQueueSubmit2(_graphicsQueue, 1, &submit_info, _immediate.fence));
   vkWaitForFences(_device, 1, &_immediate.fence, VK_TRUE, 1000000000);
@@ -306,11 +314,10 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
 
   SDL_Init(SDL_INIT_VIDEO);
   _windowExtent = VkExtent2D{
-      .width = (u32)windowWidth,
-      .height = (u32)windowHeight,
+    .width = (u32)windowWidth,
+    .height = (u32)windowHeight,
   };
-  _window = SDL_CreateWindow("V Render", windowWidth, windowHeight,
-                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
+  _window = SDL_CreateWindow("V Render", windowWidth, windowHeight, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
   assert(_window != nullptr);
 
   _mainDeletionQueue.push_back([]() { SDL_Quit(); });
@@ -328,15 +335,16 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
 bool Engine::init_vulkan() {
   // --- instance ---
   vkb::InstanceBuilder builder;
-  if (bUseValidationLayers)
+  if (bUseValidationLayers) {
     builder.request_validation_layers();
+  }
 
   auto instance_ret = builder.set_engine_name("V Render")
-                          .set_app_name("V Render")
-                          .require_api_version(1, 3, 0)
-                          .set_debug_callback(&debug_callback)
-                          // .use_default_debug_messenger()
-                          .build();
+                        .set_app_name("V Render")
+                        .require_api_version(1, 3, 0)
+                        .set_debug_callback(&debug_callback)
+                        // .use_default_debug_messenger()
+                        .build();
   if (!instance_ret) {
     fmt::print("Failed to build vkb intance: {}\n", instance_ret.error().message());
     return false;
@@ -360,35 +368,34 @@ bool Engine::init_vulkan() {
 
   // --- Physical device selection ---
   VkPhysicalDeviceVulkan13Features features13 = {
-      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-      .synchronization2 = true,
-      .dynamicRendering = true,
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+    .synchronization2 = true,
+    .dynamicRendering = true,
   };
   VkPhysicalDeviceVulkan12Features features12 = {
-      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-      .descriptorIndexing = true,
-      .bufferDeviceAddress = true,
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+    .descriptorIndexing = true,
+    .bufferDeviceAddress = true,
   };
 
   vkb::PhysicalDeviceSelector selector(vkb_instance);
   auto selector_ret = selector.set_required_features_13(features13)
-                          .set_required_features_12(features12)
-                          .set_minimum_version(1, 3)
-                          .prefer_gpu_device_type()
-                          .require_present()
-                          .set_surface(_surface)
-                          .select();
+                        .set_required_features_12(features12)
+                        .set_minimum_version(1, 3)
+                        .prefer_gpu_device_type()
+                        .require_present()
+                        .set_surface(_surface)
+                        .select();
   if (!selector_ret) {
     // no suitable devices
     if (selector_ret.error() == vkb::PhysicalDeviceError::no_suitable_device) {
       fmt::print("failed to find a suitable device\n");
     } else {
-      fmt::print("vkb physical device selection failed for some reason: {}\n",
-                 selector_ret.error().message());
+      fmt::print("vkb physical device selection failed for some reason: {}\n", selector_ret.error().message());
     }
     return false;
   }
-  vkb::PhysicalDevice physical_dev = selector_ret.value();
+  const vkb::PhysicalDevice &physical_dev = selector_ret.value();
 
   // --- logical device ---
   vkb::DeviceBuilder device_builder{physical_dev};
@@ -397,7 +404,7 @@ bool Engine::init_vulkan() {
     fmt::print("Failed to build vkb logical device: {}\n", dev_ret.error().message());
     return false;
   }
-  auto vkb_device = dev_ret.value();
+  const auto &vkb_device = dev_ret.value();
   _chosenGPU = vkb_device.physical_device;
   _device = vkb_device.device;
   _mainDeletionQueue.push_back([device = _device]() { vkDestroyDevice(device, nullptr); });
@@ -408,11 +415,11 @@ bool Engine::init_vulkan() {
 
   // --- vma ---
   VmaAllocatorCreateInfo alloc_create_info = {
-      .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
-      .physicalDevice = _chosenGPU,
-      .device = _device,
-      .instance = _instance,
-      .vulkanApiVersion = VK_API_VERSION_1_3,
+    .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+    .physicalDevice = _chosenGPU,
+    .device = _device,
+    .instance = _instance,
+    .vulkanApiVersion = VK_API_VERSION_1_3,
   };
   vmaCreateAllocator(&alloc_create_info, &_allocator);
   _mainDeletionQueue.push_back([allocator = _allocator]() { vmaDestroyAllocator(allocator); });
@@ -428,35 +435,32 @@ bool Engine::init_swapchain() {
   _drawImage.imageExtent = {_windowExtent.width, _windowExtent.height};
   if (resolution != nullptr) {
     _drawImage.imageExtent = VkExtent2D{
-        .width = static_cast<u32>(resolution->w),
-        .height = static_cast<u32>(resolution->h),
+      .width = static_cast<u32>(resolution->w),
+      .height = static_cast<u32>(resolution->h),
     };
   }
   _drawImage.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
   VkExtent3D _drawImageExtent = {
-      _drawImage.imageExtent.width,
-      _drawImage.imageExtent.height,
-      1,
+    _drawImage.imageExtent.width,
+    _drawImage.imageExtent.height,
+    1,
   };
-  VkImageUsageFlags _drawImageUsageFlags =
-      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+  VkImageUsageFlags _drawImageUsageFlags = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
 
-  VkImageCreateInfo img_info = vkutils::image_create_info(VK_IMAGE_TYPE_2D, _drawImage.imageFormat,
-                                                          _drawImageExtent, _drawImageUsageFlags);
+  VkImageCreateInfo img_info =
+    vkutils::image_create_info(VK_IMAGE_TYPE_2D, _drawImage.imageFormat, _drawImageExtent, _drawImageUsageFlags);
   VmaAllocationCreateInfo alloc_info = vkutils::allocation_create_info(VMA_MEMORY_USAGE_GPU_ONLY);
   alloc_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-  VK_CHECK(vmaCreateImage(_allocator, &img_info, &alloc_info, &_drawImage.image,
-                          &_drawImage.allocation, nullptr));
-  _mainDeletionQueue.push_back(
-      [allocator = _allocator, img = _drawImage.image, allocation = _drawImage.allocation]() {
-        vmaDestroyImage(allocator, img, allocation);
-      });
+  VK_CHECK(vmaCreateImage(_allocator, &img_info, &alloc_info, &_drawImage.image, &_drawImage.allocation, nullptr));
+  _mainDeletionQueue.push_back([allocator = _allocator, img = _drawImage.image, allocation = _drawImage.allocation]() {
+    vmaDestroyImage(allocator, img, allocation);
+  });
 
   // draw image view
-  VkImageViewCreateInfo view_info = vkutils::imageview_create_info(
-      _drawImage.image, _drawImage.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+  VkImageViewCreateInfo view_info =
+    vkutils::imageview_create_info(_drawImage.image, _drawImage.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
   VK_CHECK(vkCreateImageView(_device, &view_info, nullptr, &_drawImage.imageView));
   _mainDeletionQueue.push_back([device = _device, view = _drawImage.imageView]() {
     vkDestroyImageView(device, view, nullptr);
@@ -469,21 +473,22 @@ bool Engine::init_swapchain() {
   VkExtent3D depthImageExtent = {_depthImage.imageExtent.width, _depthImage.imageExtent.height, 1};
   VkImageUsageFlags depthImageUsageFlags = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 
-  VkImageCreateInfo depth_image_info = vkutils::image_create_info(
-      VK_IMAGE_TYPE_2D, _depthImage.imageFormat, depthImageExtent, depthImageUsageFlags);
+  VkImageCreateInfo depth_image_info =
+    vkutils::image_create_info(VK_IMAGE_TYPE_2D, _depthImage.imageFormat, depthImageExtent, depthImageUsageFlags);
   VmaAllocationCreateInfo depth_alloc_info = {
-      .usage = VMA_MEMORY_USAGE_GPU_ONLY,
-      .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+    .usage = VMA_MEMORY_USAGE_GPU_ONLY,
+    .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
   };
-  VK_CHECK(vmaCreateImage(_allocator, &depth_image_info, &depth_alloc_info, &_depthImage.image,
-                          &_depthImage.allocation, nullptr));
-  _mainDeletionQueue.push_back(
-      [allocator = _allocator, image = _depthImage.image, allocation = _depthImage.allocation]() {
-        vmaDestroyImage(allocator, image, allocation);
-      });
+  VK_CHECK(vmaCreateImage(
+    _allocator, &depth_image_info, &depth_alloc_info, &_depthImage.image, &_depthImage.allocation, nullptr
+  ));
+  _mainDeletionQueue.push_back([allocator = _allocator, image = _depthImage.image,
+                                allocation = _depthImage.allocation]() {
+    vmaDestroyImage(allocator, image, allocation);
+  });
 
-  VkImageViewCreateInfo depth_view_info = vkutils::imageview_create_info(
-      _depthImage.image, _depthImage.imageFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
+  VkImageViewCreateInfo depth_view_info =
+    vkutils::imageview_create_info(_depthImage.image, _depthImage.imageFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
   vkCreateImageView(_device, &depth_view_info, nullptr, &_depthImage.imageView);
   _mainDeletionQueue.push_back([device = _device, view = _depthImage.imageView]() {
     vkDestroyImageView(device, view, nullptr);
@@ -493,24 +498,22 @@ bool Engine::init_swapchain() {
 }
 
 bool Engine::init_commands() {
-  VkCommandPoolCreateInfo pool_info = vkutils::commandpool_create_info(
-      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, _graphicsQueueFamily);
-  VkCommandBufferAllocateInfo alloc_info =
-      vkutils::commandbuffer_allocate_info(VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
+  VkCommandPoolCreateInfo pool_info =
+    vkutils::commandpool_create_info(VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, _graphicsQueueFamily);
+  VkCommandBufferAllocateInfo alloc_info = vkutils::commandbuffer_allocate_info(VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
   VkFenceCreateInfo fence_info = vkutils::fence_create_info(VK_FENCE_CREATE_SIGNALED_BIT);
   VkSemaphoreCreateInfo semaphore_info = vkutils::semaphore_create_info();
 
   for (auto &frame : _frames) {
     VK_CHECK(vkCreateCommandPool(_device, &pool_info, nullptr, &frame.commandPool));
 
-    alloc_info.commandPool = frame.commandPool,
-    vkAllocateCommandBuffers(_device, &alloc_info, &frame.commandBuffer);
+    alloc_info.commandPool = frame.commandPool, vkAllocateCommandBuffers(_device, &alloc_info, &frame.commandBuffer);
     VK_CHECK(vkCreateFence(_device, &fence_info, nullptr, &frame.renderFence));
 
     VK_CHECK(vkCreateSemaphore(_device, &semaphore_info, nullptr, &frame.swapchainSemaphore));
 
-    _mainDeletionQueue.push_back([device = _device, pool = frame.commandPool,
-                                  fence = frame.renderFence, sem1 = frame.swapchainSemaphore]() {
+    _mainDeletionQueue.push_back([device = _device, pool = frame.commandPool, fence = frame.renderFence,
+                                  sem1 = frame.swapchainSemaphore]() {
       vkDestroyCommandPool(device, pool, nullptr);
       vkDestroyFence(device, fence, nullptr);
       vkDestroySemaphore(device, sem1, nullptr);
@@ -524,20 +527,17 @@ bool Engine::init_commands() {
   fence_info.flags = 0;
   VK_CHECK(vkCreateFence(_device, &fence_info, nullptr, &_immediate.fence));
 
-  _mainDeletionQueue.push_back(
-      [device = _device, commandPool = _immediate.commandPool, fence = _immediate.fence]() {
-        vkDestroyCommandPool(device, commandPool, nullptr);
-        vkDestroyFence(device, fence, nullptr);
-      });
+  _mainDeletionQueue.push_back([device = _device, commandPool = _immediate.commandPool, fence = _immediate.fence]() {
+    vkDestroyCommandPool(device, commandPool, nullptr);
+    vkDestroyFence(device, fence, nullptr);
+  });
 
   return true;
 }
 
 bool Engine::init_graphics_pipeline() {
-  VkShaderModule vertex_module =
-      vkutils::load_shader_module("build/shaders/default.vert.spv", _device);
-  VkShaderModule fragment_module =
-      vkutils::load_shader_module("build/shaders/default.frag.spv", _device);
+  VkShaderModule vertex_module = vkutils::load_shader_module("build/shaders/default.vert.spv", _device);
+  VkShaderModule fragment_module = vkutils::load_shader_module("build/shaders/default.frag.spv", _device);
   assert(vertex_module != VK_NULL_HANDLE);
   assert(fragment_module != VK_NULL_HANDLE);
 
@@ -549,31 +549,40 @@ bool Engine::init_graphics_pipeline() {
   builder.enable_depthtest(true, VK_COMPARE_OP_LESS);
 
   std::vector<VkVertexInputAttributeDescription> attributes = {
-      {
-          .location = 0,
-          .binding = 0,
-          .format = VK_FORMAT_R32G32B32_SFLOAT,
-          .offset = offsetof(Vertex, pos),
-      },
-      {
-          .location = 1,
-          .binding = 0,
-          .format = VK_FORMAT_R32G32B32_SFLOAT,
-          .offset = offsetof(Vertex, normal),
-      }};
+    {
+      .location = 0,
+      .binding = 0,
+      .format = VK_FORMAT_R32G32B32_SFLOAT,
+      .offset = offsetof(Vertex, pos),
+    },
+    {
+      .location = 1,
+      .binding = 0,
+      .format = VK_FORMAT_R32G32B32_SFLOAT,
+      .offset = offsetof(Vertex, normal),
+    },
+    {
+      .location = 2,
+      .binding = 0,
+      .format = VK_FORMAT_R32G32_SFLOAT,
+      .offset = offsetof(Vertex, uv),
+    }
+  };
   builder.set_vertex_input_description(sizeof(Vertex), attributes);
 
   VkPushConstantRange push_constant_range = {
-      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-      .offset = 0,
-      .size = sizeof(PushConstants),
+    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+    .offset = 0,
+    .size = sizeof(PushConstants),
   };
+
+  std::vector<VkDescriptorSetLayout> layouts = {_globalSetLayout, _materialSetLayout};
   VkPipelineLayoutCreateInfo layout_info = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-      .setLayoutCount = 1,
-      .pSetLayouts = &_descriptorLayout,
-      .pushConstantRangeCount = 1,
-      .pPushConstantRanges = &push_constant_range,
+    .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+    .setLayoutCount = static_cast<u32>(layouts.size()),
+    .pSetLayouts = layouts.data(),
+    .pushConstantRangeCount = 1,
+    .pPushConstantRanges = &push_constant_range,
   };
   VK_CHECK(vkCreatePipelineLayout(_device, &layout_info, nullptr, &_graphicsPipelineLayout));
   _graphicsPipeline = builder.build(_device, _graphicsPipelineLayout);
@@ -591,64 +600,60 @@ bool Engine::init_graphics_pipeline() {
 
 bool Engine::init_descriptors() {
   VkDescriptorSetLayoutBinding binding_0 = {
-      .binding = 0,
-      .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-      .descriptorCount = 1,
-      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    .binding = 0,
+    .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+    .descriptorCount = 1,
+    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
   };
   VkDescriptorSetLayoutCreateInfo layout_info = {
-      .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-      .bindingCount = 1,
-      .pBindings = &binding_0};
-  VK_CHECK(vkCreateDescriptorSetLayout(_device, &layout_info, nullptr, &_descriptorLayout));
-  _mainDeletionQueue.push_back([device = _device, descriptorSetLayout = _descriptorLayout]() {
-    vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
+    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &binding_0
+  };
+
+  VK_CHECK(vkCreateDescriptorSetLayout(_device, &layout_info, nullptr, &_globalSetLayout));
+  binding_0.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  binding_0.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+  VK_CHECK(vkCreateDescriptorSetLayout(_device, &layout_info, nullptr, &_materialSetLayout));
+  _mainDeletionQueue.push_back([device = _device, globalLayout = _globalSetLayout,
+                                materialLayout = _materialSetLayout]() {
+    vkDestroyDescriptorSetLayout(device, globalLayout, nullptr);
+    vkDestroyDescriptorSetLayout(device, materialLayout, nullptr);
   });
 
-  VkDescriptorPoolSize pool_size = {
-      .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-      .descriptorCount = FRAMES_IN_FLIGHT,
-  };
-  VkDescriptorPoolCreateInfo pool_info = {
-      .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-      .maxSets = FRAMES_IN_FLIGHT,
-      .poolSizeCount = 1,
-      .pPoolSizes = &pool_size,
-  };
-  VK_CHECK(vkCreateDescriptorPool(_device, &pool_info, nullptr, &_descriptorPool));
-  _mainDeletionQueue.push_back([device = _device, descriptorPool = _descriptorPool]() {
+  _uniformPool = create_descriptor_pool(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FRAMES_IN_FLIGHT);
+  _mainDeletionQueue.push_back([device = _device, descriptorPool = _uniformPool]() {
     vkDestroyDescriptorPool(device, descriptorPool, nullptr);
   });
 
   VmaAllocationCreateInfo alloc_create_info = vkutils::allocation_create_info(
-      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-  VkBufferCreateInfo buffer_info =
-      vkutils::buffer_create_info(sizeof(SceneData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT
+  );
+  VkBufferCreateInfo buffer_info = vkutils::buffer_create_info(sizeof(SceneData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
   VkDescriptorSetAllocateInfo set_info = {
-      .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-      .descriptorPool = _descriptorPool,
-      .descriptorSetCount = 1,
-      .pSetLayouts = &_descriptorLayout,
+    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+    .descriptorPool = _uniformPool,
+    .descriptorSetCount = 1,
+    .pSetLayouts = &_globalSetLayout,
   };
   for (auto &frame : _frames) {
     VK_CHECK(vkAllocateDescriptorSets(_device, &set_info, &frame.descriptorSet));
-    VK_CHECK(vmaCreateBuffer(_allocator, &buffer_info, &alloc_create_info,
-                             &frame.uniformBuffer.buffer, &frame.uniformBuffer.allocation,
-                             &frame.uniformBuffer.alloc_info));
+    VK_CHECK(vmaCreateBuffer(
+      _allocator, &buffer_info, &alloc_create_info, &frame.uniformBuffer.buffer, &frame.uniformBuffer.allocation,
+      &frame.uniformBuffer.alloc_info
+    ));
 
     VkDescriptorBufferInfo descriptor_buffer_info = {
-        .buffer = frame.uniformBuffer.buffer,
-        .offset = 0,
-        .range = sizeof(SceneData),
+      .buffer = frame.uniformBuffer.buffer,
+      .offset = 0,
+      .range = sizeof(SceneData),
     };
     VkWriteDescriptorSet write_descriptor = {
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .dstSet = frame.descriptorSet,
-        .dstBinding = 0,
-        .dstArrayElement = 0,
-        .descriptorCount = 1,
-        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-        .pBufferInfo = &descriptor_buffer_info,
+      .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+      .dstSet = frame.descriptorSet,
+      .dstBinding = 0,
+      .dstArrayElement = 0,
+      .descriptorCount = 1,
+      .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+      .pBufferInfo = &descriptor_buffer_info,
     };
     vkUpdateDescriptorSets(_device, 1, &write_descriptor, 0, nullptr);
     _mainDeletionQueue.push_back([allocator = _allocator, buffer = frame.uniformBuffer.buffer,
@@ -664,32 +669,33 @@ bool Engine::init_descriptors() {
 // --- API functions ---
 // ------------------------
 
-GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
-                                    const std::vector<u32> &indices) {
+GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices) {
   size_t vertexSize = vertices.size() * sizeof(Vertex);
   size_t indexSize = indices.size() * sizeof(u32);
 
   VkBufferCreateInfo buffer_info =
-      vkutils::buffer_create_info(vertexSize + indexSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    vkutils::buffer_create_info(vertexSize + indexSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
   VmaAllocationCreateInfo alloc_info = vkutils::allocation_create_info(
-      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT
+  );
 
   AllocatedBuffer stagingBuffer;
-  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &stagingBuffer.buffer,
-                  &stagingBuffer.allocation, &stagingBuffer.alloc_info);
+  vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &stagingBuffer.buffer, &stagingBuffer.allocation, &stagingBuffer.alloc_info
+  );
 
   // copy data into the staging buffer
   memcpy(stagingBuffer.alloc_info.pMappedData, vertices.data(), vertexSize);
-  memcpy(static_cast<char *>(stagingBuffer.alloc_info.pMappedData) + vertexSize, indices.data(),
-         indexSize);
+  memcpy(static_cast<char *>(stagingBuffer.alloc_info.pMappedData) + vertexSize, indices.data(), indexSize);
 
   // create vertex buffer
   AllocatedBuffer vertexBuffer;
   alloc_info.flags = 0;
   buffer_info.size = vertexSize;
   buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &vertexBuffer.buffer,
-                  &vertexBuffer.allocation, &vertexBuffer.alloc_info);
+  vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &vertexBuffer.buffer, &vertexBuffer.allocation, &vertexBuffer.alloc_info
+  );
 
   // index buffer stuff
 
@@ -697,14 +703,15 @@ GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
   alloc_info.flags = 0;
   buffer_info.size = indexSize;
   buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-  vmaCreateBuffer(_allocator, &buffer_info, &alloc_info, &indexBuffer.buffer,
-                  &indexBuffer.allocation, &indexBuffer.alloc_info);
+  vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &indexBuffer.buffer, &indexBuffer.allocation, &indexBuffer.alloc_info
+  );
 
   // copy stuff from staging buffer to the actual ones
   VkBufferCopy copy_region = {
-      .srcOffset = 0,
-      .dstOffset = 0,
-      .size = vertexSize,
+    .srcOffset = 0,
+    .dstOffset = 0,
+    .size = vertexSize,
   };
   immediate_submit([&](VkCommandBuffer cmd) {
     vkCmdCopyBuffer(cmd, stagingBuffer.buffer, vertexBuffer.buffer, 1, &copy_region);
@@ -714,11 +721,10 @@ GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
   });
   vmaDestroyBuffer(_allocator, stagingBuffer.buffer, stagingBuffer.allocation);
 
-  _mainDeletionQueue.push_back(
-      [allocator = _allocator, vertexBuffer = vertexBuffer, indexBuffer = indexBuffer]() {
-        vmaDestroyBuffer(allocator, vertexBuffer.buffer, vertexBuffer.allocation);
-        vmaDestroyBuffer(allocator, indexBuffer.buffer, indexBuffer.allocation);
-      });
+  _mainDeletionQueue.push_back([allocator = _allocator, vertexBuffer = vertexBuffer, indexBuffer = indexBuffer]() {
+    vmaDestroyBuffer(allocator, vertexBuffer.buffer, vertexBuffer.allocation);
+    vmaDestroyBuffer(allocator, indexBuffer.buffer, indexBuffer.allocation);
+  });
 
   GpuMeshBuffers meshBuffer;
   meshBuffer.indexBuffer = indexBuffer;
@@ -726,18 +732,124 @@ GpuMeshBuffers Engine::upload_model(const std::vector<Vertex> &vertices,
   return meshBuffer;
 }
 
+Texture Engine::upload_texture(const CpuImageData &imageData) {
+  Texture tex;
+  VkExtent3D extent = {
+    imageData.width,
+    imageData.height,
+    1,
+  };
+  tex.imageFormat = imageData.isSrgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+  tex.imageExtent = VkExtent2D{imageData.width, imageData.height};
+  auto img_info = vkutils::image_create_info(
+    VK_IMAGE_TYPE_2D, tex.imageFormat, extent, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+  );
+  auto alloc_info = vkutils::allocation_create_info(VMA_MEMORY_USAGE_GPU_ONLY);
+  vmaCreateImage(_allocator, &img_info, &alloc_info, &tex.image, &tex.allocation, &tex.alloc_info);
+
+  auto view_info = vkutils::imageview_create_info(tex.image, tex.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+  vkCreateImageView(_device, &view_info, nullptr, &tex.imageView);
+
+  // staging buffer
+  AllocatedBuffer stagingBuffer;
+  auto buffer_info =
+    vkutils::buffer_create_info(imageData.pixels.size() * sizeof(u8), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  alloc_info = vkutils::allocation_create_info(
+    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT
+  );
+  vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &stagingBuffer.buffer, &stagingBuffer.allocation, &stagingBuffer.alloc_info
+  );
+  memcpy(stagingBuffer.alloc_info.pMappedData, imageData.pixels.data(), imageData.pixels.size() * sizeof(u8));
+
+  immediate_submit([&](VkCommandBuffer cmd) {
+    VkBufferImageCopy region = {
+      .bufferOffset = 0,
+      .bufferRowLength = 0,
+      .bufferImageHeight = 0,
+      .imageSubresource =
+        VkImageSubresourceLayers{
+          .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+          .mipLevel = 0,
+          .baseArrayLayer = 0,
+          .layerCount = 1,
+        },
+      .imageOffset = {0},
+      .imageExtent = extent,
+    };
+    vkutils::transition_image(cmd, tex.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdCopyBufferToImage(cmd, stagingBuffer.buffer, tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vkutils::transition_image(
+      cmd, tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
+  });
+  vmaDestroyBuffer(_allocator, stagingBuffer.buffer, stagingBuffer.allocation);
+
+  return tex;
+}
+
+VkDescriptorSet Engine::create_descriptor_set() {
+  VkDescriptorPool pool = get_pool();
+
+  VkDescriptorSet descriptorSet;
+  VkDescriptorSetAllocateInfo set_info = {
+    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+    .descriptorPool = pool,
+    .descriptorSetCount = 1,
+    .pSetLayouts = &_materialSetLayout,
+  };
+  bool allocated = false;
+  while (!allocated) {
+    VkResult res = vkAllocateDescriptorSets(_device, &set_info, &descriptorSet);
+    if (res == VK_ERROR_OUT_OF_POOL_MEMORY || res == VK_ERROR_FRAGMENTED_POOL) {
+      _materialPool.filled.push_back(pool);
+      pool = get_pool();
+      set_info.descriptorPool = pool;
+      _mainDeletionQueue.push_back([device = _device, pool = pool]() {
+        vkDestroyDescriptorPool(device, pool, nullptr);
+      });
+    } else if (res == VK_SUCCESS) {
+      _materialPool.ready.push_back(pool);
+      allocated = true;
+    }
+  }
+  return descriptorSet;
+}
+
+VkDescriptorSet Engine::create_material_set(VkImageView imageView, VkSampler sampler) {
+  auto set = create_descriptor_set();
+  VkDescriptorImageInfo img_info = {
+    .sampler = sampler,
+    .imageView = imageView,
+    .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+  };
+  VkWriteDescriptorSet write_set = {
+    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+    .dstSet = set,
+    .dstBinding = 0,
+    .dstArrayElement = 0,
+    .descriptorCount = 1,
+    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+    .pImageInfo = &img_info,
+  };
+  vkUpdateDescriptorSets(_device, 1, &write_set, 0, nullptr);
+  return set;
+}
+
 VkSampler Engine::get_or_create_sampler(Sampler key) {
   auto it = _samplerCache.find(key);
   if (it == _samplerCache.end()) {
     VkSampler sampler;
     auto sampler_info = vkutils::sampler_create_info(
-        key.magFilter, key.minFilter, key.mipmapMode, key.addressModeU, key.addressModeV,
-        key.addressModeW, key.anisotropyEnable, key.maxAnisotropy);
+      key.magFilter, key.minFilter, key.mipmapMode, key.addressModeU, key.addressModeV, key.addressModeW,
+      key.anisotropyEnable, key.maxAnisotropy
+    );
     VK_CHECK(vkCreateSampler(_device, &sampler_info, nullptr, &sampler));
     _samplerCache[key] = sampler;
 
-    _mainDeletionQueue.push_back(
-        [device = _device, sampler = sampler]() { vkDestroySampler(device, sampler, nullptr); });
+    _mainDeletionQueue.push_back([device = _device, sampler = sampler]() {
+      vkDestroySampler(device, sampler, nullptr);
+    });
     return sampler;
   } else {
     return it->second;
@@ -766,14 +878,16 @@ bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
 
   auto builder_ret = builder
-                         .set_desired_format(VkSurfaceFormatKHR{
-                             .format = _swapchainImageFormat,
-                             .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
-                         })
-                         .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
-                         .set_desired_extent(width, height)
-                         .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                         .build();
+                       .set_desired_format(
+                         VkSurfaceFormatKHR{
+                           .format = _swapchainImageFormat,
+                           .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+                         }
+                       )
+                       .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
+                       .set_desired_extent(width, height)
+                       .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                       .build();
   if (!builder_ret) {
     fmt::print("Failed to create vkb swapchain: {}\n", builder_ret.error().message());
     return false;
@@ -789,13 +903,13 @@ bool Engine::create_swapchain(u32 width, u32 height) {
   VkSemaphoreCreateInfo semaphore_info = vkutils::semaphore_create_info();
   for (auto &sem : _renderSemaphores) {
     vkCreateSemaphore(_device, &semaphore_info, nullptr, &sem);
-    _swapchainDeletionQueue.push_back(
-        [device = _device, sem = sem] { vkDestroySemaphore(device, sem, nullptr); });
+    _swapchainDeletionQueue.push_back([device = _device, sem = sem] { vkDestroySemaphore(device, sem, nullptr); });
   }
 
   _swapchainDeletionQueue.push_back([device = _device, views = _swapchainImageViews]() {
-    for (auto &view : views)
+    for (auto &view : views) {
       vkDestroyImageView(device, view, nullptr);
+    }
   });
   _swapchainDeletionQueue.push_back([device = _device, swapchain = _swapchain]() {
     vkDestroySwapchainKHR(device, swapchain, nullptr);
@@ -804,6 +918,33 @@ bool Engine::create_swapchain(u32 width, u32 height) {
   return true;
 }
 
-FrameData &Engine::get_current_frame() {
-  return _frames[_frameCounter % FRAMES_IN_FLIGHT];
+VkDescriptorPool Engine::create_descriptor_pool(VkDescriptorType type, u32 setsPerPool) {
+  VkDescriptorPool pool;
+  VkDescriptorPoolSize pool_size = {
+    .type = type,
+    .descriptorCount = setsPerPool,
+  };
+  VkDescriptorPoolCreateInfo pool_info = {
+    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+    .maxSets = setsPerPool,
+    .poolSizeCount = 1,
+    .pPoolSizes = &pool_size,
+  };
+  VK_CHECK(vkCreateDescriptorPool(_device, &pool_info, nullptr, &pool));
+  return pool;
 }
+
+VkDescriptorPool Engine::get_pool() {
+  VkDescriptorPool pool;
+  if (_materialPool.ready.empty()) {
+    pool = create_descriptor_pool(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, _materialPool.setsPerPool);
+    _materialPool.setsPerPool *= _materialPool.multiplicativeFactor;
+    _materialPool.setsPerPool = _materialPool.setsPerPool > 4096 ? 4096 : _materialPool.setsPerPool;
+  } else {
+    pool = _materialPool.ready.back();
+    _materialPool.ready.pop_back();
+  }
+  return pool;
+}
+
+FrameData &Engine::get_current_frame() { return _frames[_frameCounter % FRAMES_IN_FLIGHT]; }
