@@ -29,21 +29,23 @@ void Renderer::run() {
 
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
-      if (event.type == SDL_EVENT_QUIT)
+      if (event.type == SDL_EVENT_QUIT) {
         quit = true;
-      if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_Q)
+      }
+      if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_Q) {
         quit = true;
+      }
       if (event.type == SDL_EVENT_WINDOW_RESIZED ||
-          event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+          event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
         engine.request_resize();
-      if (event.type == SDL_EVENT_MOUSE_MOTION &&
-          (event.motion.state & SDL_BUTTON_RMASK)) {
+      }
+      if (event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_RMASK)) {
         camera.rotate(event.motion.xrel, event.motion.yrel);
       }
     }
 
     handle_movement();
-    engine.drawFrame(&_models, camera);
+    engine.draw_frame(&_models, camera);
   }
 }
 
@@ -69,7 +71,7 @@ void Renderer::handle_movement() {
   }
 }
 
-void Renderer::load_model(std::filesystem::path filePath) {
+void Renderer::load_model(const std::filesystem::path filePath) {
   CpuModelData model = loader.load_model(filePath);
   if (model.meshes.empty() || model.vertices.empty() || model.indices.empty()) {
     fmt::print("Failed to load model or empty model so discarding\n");

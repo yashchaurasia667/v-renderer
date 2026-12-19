@@ -1,16 +1,16 @@
 #include "utils.h"
-#include "core/types.h"
 #include <cassert>
-#include <fmt/core.h>
 #include <fstream>
 #include <vector>
+
+#include <core/types.h>
+#include <fmt/core.h>
 #include <vulkan/vulkan_core.h>
 
 namespace vkutils {
 
 VkImageCreateInfo image_create_info(VkImageType imagetype, VkFormat imageFormat,
-                                    VkExtent3D imageExtent,
-                                    VkImageUsageFlags usageFlags) {
+                                    VkExtent3D imageExtent, VkImageUsageFlags usageFlags) {
   VkImageCreateInfo img_info = {
       .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
       .imageType = imagetype,
@@ -58,9 +58,8 @@ VkCommandPoolCreateInfo commandpool_create_info(VkCommandPoolCreateFlags flags,
   return pool_info;
 }
 
-VkCommandBufferAllocateInfo
-commandbuffer_allocate_info(VkCommandBufferLevel level,
-                            u32 commandBufferCount) {
+VkCommandBufferAllocateInfo commandbuffer_allocate_info(VkCommandBufferLevel level,
+                                                        u32 commandBufferCount) {
   VkCommandBufferAllocateInfo alloc_info = {
       .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
       .level = level,
@@ -95,8 +94,7 @@ VkSemaphoreSubmitInfo semaphore_submit_info(VkSemaphore semaphore,
   return sem_submit_info;
 }
 
-VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain,
-                                                  VkSemaphore semaphore,
+VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain, VkSemaphore semaphore,
                                                   VkFence fence, u32 timeout) {
   VkAcquireNextImageInfoKHR acquire_info = {
       .sType = VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR,
@@ -109,22 +107,20 @@ VkAcquireNextImageInfoKHR acquire_next_image_info(VkSwapchainKHR swapchain,
   return acquire_info;
 }
 
-void transition_image(VkCommandBuffer cmd, VkImage image,
-                      VkImageLayout currentLayout, VkImageLayout newLayout) {
+void transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout,
+                      VkImageLayout newLayout) {
   VkImageMemoryBarrier2 image_barrier = {
       .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
       .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
       .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
       .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-      .dstAccessMask =
-          VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+      .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
       .oldLayout = currentLayout,
       .newLayout = newLayout,
       .image = image,
       .subresourceRange = image_subresource_range(
-          newLayout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-              ? VK_IMAGE_ASPECT_DEPTH_BIT
-              : VK_IMAGE_ASPECT_COLOR_BIT),
+          newLayout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                                                : VK_IMAGE_ASPECT_COLOR_BIT),
   };
 
   VkDependencyInfo dep_info = {
@@ -162,10 +158,7 @@ VkShaderModule load_shader_module(const std::string filePath, VkDevice device) {
 
 VkBufferCreateInfo buffer_create_info(size_t size, VkBufferUsageFlags usage) {
   VkBufferCreateInfo buffer_info = {
-    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-    .size = size,
-    .usage = usage
-  };
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = usage};
   return buffer_info;
 }
 
@@ -175,5 +168,49 @@ VmaAllocationCreateInfo allocation_create_info(VmaAllocationCreateFlags flags) {
       .usage = VMA_MEMORY_USAGE_AUTO,
   };
   return alloc_info;
+}
+
+VkSamplerCreateInfo sampler_create_info(VkFilter mag, VkFilter min, VkSamplerMipmapMode mipmapMode,
+                                        VkSamplerAddressMode addrModeU,
+                                        VkSamplerAddressMode addrModeV,
+                                        VkSamplerAddressMode addrModeW, u32 anisotropyEnable,
+                                        f32 maxAnisotropy) {
+  VkSamplerCreateInfo sampler_info = {
+      .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+      .magFilter = mag,
+      .minFilter = min,
+      .mipmapMode = mipmapMode,
+      .addressModeU = addrModeU,
+      .addressModeV = addrModeV,
+      .addressModeW = addrModeW,
+      .anisotropyEnable = anisotropyEnable,
+      .maxAnisotropy = maxAnisotropy,
+      .compareEnable = VK_FALSE,
+      .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
+      .unnormalizedCoordinates = VK_FALSE,
+  };
+  return sampler_info;
+}
+
+Texture create_texture(VkFormat format, VkExtent2D extent, VmaAllocator allocator,
+                       VkDevice device) {
+  Texture tex{};
+  tex.imageFormat = format;
+  tex.imageExtent = extent;
+
+  auto img_info =
+      image_create_info(VK_IMAGE_TYPE_2D, format, VkExtent3D{extent.width, extent.height, 1},
+                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+  auto alloc_info = allocation_create_info(VMA_MEMORY_USAGE_GPU_ONLY);
+  alloc_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+  vmaCreateImage(allocator, &img_info, &alloc_info, &tex.image, &tex.allocation, &tex.alloc_info);
+
+  auto view_info = imageview_create_info(tex.image, format, VK_IMAGE_ASPECT_COLOR_BIT);
+  vkCreateImageView(device, &view_info, nullptr, &tex.imageView);
+
+  // auto sampler_info = sampler_create_info();
+  // vkCreateSampler(device, &sampler_info, nullptr, &tex.sampler);
+
+  return tex;
 }
 }; // namespace vkutils

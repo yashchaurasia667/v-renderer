@@ -5,23 +5,27 @@
 
 #include <deque>
 #include <functional>
+#include <map>
 
 #include <SDL3/SDL.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
 constexpr int FRAMES_IN_FLIGHT = 2;
 
 class DeletionQueue {
-public:
-  void push_back(std::function<void()> fn) { deletors.push_back(fn); }
+ public:
+  void push_back(std::function<void()> fn) {
+    deletors.push_back(fn);
+  }
   void flush() {
     for (auto fn = deletors.rbegin(); fn != deletors.rend(); fn++)
       (*fn)();
     deletors.clear();
   }
 
-private:
+ private:
   std::deque<std::function<void()>> deletors;
 };
 
@@ -30,8 +34,10 @@ struct FrameData {
   VkCommandBuffer commandBuffer;
 
   VkSemaphore swapchainSemaphore;
-  // VkSemaphore _renderSemaphore;
   VkFence renderFence;
+
+  AllocatedBuffer uniformBuffer;
+  VkDescriptorSet descriptorSet;
 };
 
 struct ImmediateSubmit {
@@ -42,11 +48,17 @@ struct ImmediateSubmit {
 
 struct PushConstants {
   glm::mat4 model;
-  glm::mat4 viewProj;
+  // glm::mat4 viewProj;
+};
+
+struct SceneData {
+  glm::mat4 view, proj, viewProj;
+  glm::vec3 cameraPos;
+  float _pad;
 };
 
 class Engine {
-public:
+ public:
   bool _isInitialized{false};
 
   ~Engine();
@@ -54,10 +66,11 @@ public:
   void request_resize();
   void init(i32 windowWidth, i32 windowHeight);
 
-  void drawFrame(std::unordered_map<std::string, DrawData> *models, Camera &camera);
+  void draw_frame(std::unordered_map<std::string, DrawData> *models, Camera &camera);
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
+  VkSampler get_or_create_sampler(Sampler key);
 
-private:
+ private:
   DeletionQueue _mainDeletionQueue;
   DeletionQueue _swapchainDeletionQueue;
 
@@ -94,15 +107,21 @@ private:
   VkPipelineLayout _graphicsPipelineLayout{};
   VkPipeline _graphicsPipeline{};
 
+  VkDescriptorSetLayout _descriptorLayout{};
+  VkDescriptorPool _descriptorPool;
+
   ImmediateSubmit _immediate{};
+  std::map<Sampler, VkSampler> _samplerCache{};
 
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
   bool init_graphics_pipeline();
+  bool init_descriptors();
 
+  FrameData &get_current_frame();
   void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
+
   bool create_swapchain(u32 width, u32 height);
   void resize_swapchain();
-  FrameData &get_current_frame();
 };

@@ -1,23 +1,24 @@
 #pragma once
 
-#include "glm/ext/matrix_float4x4.hpp"
+#include <compare>
 #include <cstdint>
 #include <vector>
 
 #include <fmt/core.h>
 #include <fmt/format.h>
+#include <glm/ext/matrix_float4x4.hpp>
 
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vk_enum_string_helper.h>
 #include <vulkan/vulkan.h>
 
-#define VK_CHECK(x)                                                            \
-  do {                                                                         \
-    VkResult err = x;                                                          \
-    if (err) {                                                                 \
-      fmt::print("Detected Vulkan Error: {}", string_VkResult(err));           \
-      abort();                                                                 \
-    }                                                                          \
+#define VK_CHECK(x)                                                                                \
+  do {                                                                                             \
+    VkResult err = x;                                                                              \
+    if (err) {                                                                                     \
+      fmt::print("Detected Vulkan Error: {}", string_VkResult(err));                               \
+      abort();                                                                                     \
+    }                                                                                              \
   } while (0);
 
 typedef uint64_t u64;
@@ -54,6 +55,20 @@ struct GpuMeshBuffers {
 struct Vertex {
   f32 pos[3];
   f32 normal[3];
+};
+
+struct Texture : AllocatedImage {
+  VmaAllocationInfo alloc_info;
+};
+
+struct Sampler {
+  VkFilter magFilter, minFilter;
+  VkSamplerMipmapMode mipmapMode;
+  VkSamplerAddressMode addressModeU, addressModeV, addressModeW;
+  u32 anisotropyEnable;
+  f32 maxAnisotropy;
+
+  auto operator<=>(const Sampler &) const = default;
 };
 
 struct MeshData {
