@@ -1,19 +1,20 @@
 # .clang-format
 BasedOnStyle: LLVM
 IndentWidth: 2
-ColumnLimit: 100
+ContinuationIndentWidth: 2
+ColumnLimit: 120
 UseTab: Never
 
 BreakBeforeBraces: Attach
-AllowShortFunctionsOnASingleLine: Empty
-AllowShortIfStatementsOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: true
 AllowShortLoopsOnASingleLine: false
 
 PointerAlignment: Right
 ReferenceAlignment: Right
 DerivePointerAlignment: false
 
-AlignAfterOpenBracket: Align
+AlignAfterOpenBracket: BlockIndent
 AlignConsecutiveAssignments: false
 AlignConsecutiveDeclarations: false
 AlignTrailingComments: true

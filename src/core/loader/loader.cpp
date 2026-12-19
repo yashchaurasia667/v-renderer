@@ -1,10 +1,54 @@
 #include "loader.h"
+
 #include <cassert>
+#include <core/types.h>
 #include <fmt/core.h>
+#include <variant>
 
 #include <fastgltf/math.hpp>
 #include <fastgltf/parser.hpp>
 #include <fastgltf/tools.hpp>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+static VkFilter extract_filter(fastgltf::Filter filter) {
+  switch (filter) {
+    case fastgltf::Filter::Nearest:
+    case fastgltf::Filter::NearestMipMapNearest:
+    case fastgltf::Filter::NearestMipMapLinear:
+      return VK_FILTER_NEAREST;
+    case fastgltf::Filter::Linear:
+    case fastgltf::Filter::LinearMipMapNearest:
+    case fastgltf::Filter::LinearMipMapLinear:
+    default:
+      return VK_FILTER_LINEAR;
+  }
+}
+
+static VkSamplerMipmapMode extract_mipmap_mode(fastgltf::Filter filter) {
+  switch (filter) {
+    case fastgltf::Filter::NearestMipMapNearest:
+    case fastgltf::Filter::LinearMipMapNearest:
+      return VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    case fastgltf::Filter::NearestMipMapLinear:
+    case fastgltf::Filter::LinearMipMapLinear:
+    default:
+      return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  }
+}
+
+static VkSamplerAddressMode extract_wrap(fastgltf::Wrap wrap) {
+  switch (wrap) {
+    case fastgltf::Wrap::ClampToEdge:
+      return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    case fastgltf::Wrap::MirroredRepeat:
+      return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    case fastgltf::Wrap::Repeat:
+    default:
+      return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  }
+}
 
 CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
   auto data = fastgltf::GltfDataBuffer::FromPath(filePath);
@@ -12,59 +56,170 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     show_error("Failed to load Model file");
     return CpuModelData{};
   }
-
-  auto asset = _parser.loadGltf(data.get(), filePath.parent_path(),
-                                fastgltf::Options::LoadExternalBuffers);
+  auto asset = _parser.loadGltf(
+    data.get(), filePath.parent_path(), fastgltf::Options::LoadExternalBuffers | fastgltf::Options::LoadExternalImages
+  );
   if (auto error = asset.error(); error != fastgltf::Error::None) {
-    show_error("Some error occurred while reading the buffer, parsing JSON or "
-               "validating data");
+    show_error("Some error occurred while reading the buffer, parsing JSON or validating data");
     return CpuModelData{};
   }
 
   CpuModelData model_data;
-
   for (auto &mesh : asset->meshes) {
-    MeshData mesh_data;
-    mesh_data.name = mesh.name;
-    mesh_data.startIndex = model_data.indices.size();
-
     for (auto &primitive : mesh.primitives) {
+      MeshData mesh_data;
+      mesh_data.name = mesh.name;
+      mesh_data.startIndex = model_data.indices.size();
+
+      if (primitive.materialIndex.has_value()) {
+        mesh_data.materialIndex = (i32)primitive.materialIndex.value();
+      }
+
       auto pos_attr = primitive.findAttribute("POSITION");
       auto norm_attr = primitive.findAttribute("NORMAL");
-      if (pos_attr == primitive.attributes.end() ||
-          norm_attr == primitive.attributes.end())
+      auto uv_attr = primitive.findAttribute("TEXCOORD_0");
+      if (pos_attr == primitive.attributes.end() || norm_attr == primitive.attributes.end()) {
         continue;
+      }
 
       const auto &posAccessor = asset.get().accessors[pos_attr->accessorIndex];
-      const auto &normAccessor =
-          asset.get().accessors[norm_attr->accessorIndex];
+      const auto &normAccessor = asset.get().accessors[norm_attr->accessorIndex];
       u32 baseVertex = model_data.vertices.size();
       model_data.vertices.resize(baseVertex + posAccessor.count);
 
+      // vertex position
       fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
-          asset.get(), posAccessor, [&](fastgltf::math::fvec3 v, size_t idx) {
-            model_data.vertices[baseVertex + idx].pos[0] = v.x();
-            model_data.vertices[baseVertex + idx].pos[1] = v.y();
-            model_data.vertices[baseVertex + idx].pos[2] = v.z();
-          });
+        asset.get(), posAccessor, [&](fastgltf::math::fvec3 v, size_t idx) {
+          model_data.vertices[baseVertex + idx].pos[0] = v.x();
+          model_data.vertices[baseVertex + idx].pos[1] = v.y();
+          model_data.vertices[baseVertex + idx].pos[2] = v.z();
+        }
+      );
+      // vertex normals
       fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
-          asset.get(), normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
-            model_data.vertices[baseVertex + idx].normal[0] = n.x();
-            model_data.vertices[baseVertex + idx].normal[1] = n.y();
-            model_data.vertices[baseVertex + idx].normal[2] = n.z();
-          });
+        asset.get(), normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
+          model_data.vertices[baseVertex + idx].normal[0] = n.x();
+          model_data.vertices[baseVertex + idx].normal[1] = n.y();
+          model_data.vertices[baseVertex + idx].normal[2] = n.z();
+        }
+      );
+      // vertex uv
+      if (uv_attr != primitive.attributes.end()) {
+        const auto &uvAccessor = asset.get().accessors[uv_attr->accessorIndex];
+        fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
+          asset.get(), uvAccessor, [&](fastgltf::math::fvec2 v, size_t idx) {
+            model_data.vertices[baseVertex + idx].uv[0] = v.x();
+            model_data.vertices[baseVertex + idx].uv[1] = v.y();
+          }
+        );
+      }
 
+      // indices
       if (primitive.indicesAccessor.has_value()) {
-        const auto &indexAccessor =
-            asset->accessors[primitive.indicesAccessor.value()];
-        fastgltf::iterateAccessor<u32>(
-            asset.get(), indexAccessor, [&](u32 index) {
-              model_data.indices.push_back(index + baseVertex);
-            });
+        const auto &indexAccessor = asset->accessors[primitive.indicesAccessor.value()];
+        fastgltf::iterateAccessor<u32>(asset.get(), indexAccessor, [&](u32 index) {
+          model_data.indices.push_back(index + baseVertex);
+        });
+      }
+      mesh_data.indexCount = model_data.indices.size() - mesh_data.startIndex;
+      model_data.meshes.push_back(std::move(mesh_data));
+    }
+  }
+
+  for (auto &gltf_sampler : asset->samplers) {
+    Sampler sampler{};
+    sampler.magFilter = extract_filter(gltf_sampler.magFilter.value_or(fastgltf::Filter::Linear));
+    sampler.minFilter = extract_filter(gltf_sampler.minFilter.value_or(fastgltf::Filter::Linear));
+    sampler.mipmapMode = extract_mipmap_mode(gltf_sampler.minFilter.value_or(fastgltf::Filter::LinearMipMapLinear));
+    sampler.addressModeU = extract_wrap(gltf_sampler.wrapS);
+    sampler.addressModeV = extract_wrap(gltf_sampler.wrapT);
+    sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampler.anisotropyEnable = VK_TRUE;
+    sampler.maxAnisotropy = 8.0f;
+    model_data.samplers.push_back(sampler);
+  }
+
+  for (auto &img : asset->images) {
+    CpuImageData img_data{};
+    int width = 0, height = 0, channels = 0;
+    unsigned char *pixels = nullptr;
+
+    std::visit(
+      fastgltf::visitor{
+        [&](auto &) {},
+        [&](fastgltf::sources::URI &filePathSource) {
+          // External image file (e.g. .png / .jpg)
+          const auto fullPath =
+            filePath.parent_path() / std::string(filePathSource.uri->path().begin(), filePathSource.uri->path().end());
+          pixels = stbi_load(fullPath.c_str(), &width, &height, &channels, STBI_rgb_alpha);
+        },
+        [&](fastgltf::sources::Vector &vector) {
+          // Raw bytes already in memory
+          pixels = stbi_load_from_memory(
+            reinterpret_cast<const stbi_uc *>(vector.bytes.data()), static_cast<int>(vector.bytes.size()), &width,
+            &height, &channels, STBI_rgb_alpha
+          );
+        },
+        [&](fastgltf::sources::BufferView &view) {
+          auto &bufferView = asset->bufferViews[view.bufferViewIndex];
+          auto &buffer = asset->buffers[bufferView.bufferIndex];
+          std::visit(
+            fastgltf::visitor{
+              [&](auto &) {},
+              [&](fastgltf::sources::Array &array) {
+                pixels = stbi_load_from_memory(
+                  reinterpret_cast<const stbi_uc *>(array.bytes.data() + bufferView.byteOffset),
+                  static_cast<int>(bufferView.byteLength), &width, &height, &channels, STBI_rgb_alpha
+                );
+              },
+              [&](fastgltf::sources::Vector &vector) {
+                pixels = stbi_load_from_memory(
+                  reinterpret_cast<const stbi_uc *>(vector.bytes.data() + bufferView.byteOffset),
+                  static_cast<int>(bufferView.byteLength), &width, &height, &channels, STBI_rgb_alpha
+                );
+              },
+            },
+            buffer.data
+          );
+        },
+      },
+      img.data
+    );
+
+    if (pixels) {
+      img_data.width = static_cast<u32>(width);
+      img_data.height = static_cast<u32>(height);
+      img_data.isSrgb = false;
+      size_t size = static_cast<size_t>(width) * height * 4;
+      img_data.pixels.assign(pixels, pixels + size);
+      stbi_image_free(pixels);
+    }
+
+    model_data.images.push_back(std::move(img_data));
+  }
+
+  for (auto &mat : asset->materials) {
+    CpuMaterialData material_data{};
+    if (mat.pbrData.baseColorTexture.has_value()) {
+      auto tex_index = mat.pbrData.baseColorTexture->textureIndex;
+      const auto &tex = asset->textures[tex_index];
+      if (tex.imageIndex.has_value()) {
+        material_data.baseColorImageIndex = tex.imageIndex.value();
+        model_data.images[material_data.baseColorImageIndex].isSrgb = true;
+      }
+      if (tex.samplerIndex.has_value()) {
+        material_data.baseColorSamplerIndex = tex.samplerIndex.value();
       }
     }
-    mesh_data.indexCount = model_data.indices.size() - mesh_data.startIndex;
-    model_data.meshes.push_back(std::move(mesh_data));
+    model_data.materials.push_back(std::move(material_data));
   }
+
+  fmt::print("sampler size: {}\n", model_data.samplers.size());
+  fmt::print("images size: {}\n", model_data.images.size());
+  fmt::print(
+    "images[0].pixels.size(): {}, width*height: {}\n", model_data.images[0].pixels.size(),
+    model_data.images[0].width * model_data.images[0].height * 4
+  );
+  fmt::print("materials size: {}\n", model_data.materials.size());
   return model_data;
 }

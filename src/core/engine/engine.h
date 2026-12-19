@@ -16,12 +16,13 @@ constexpr int FRAMES_IN_FLIGHT = 2;
 
 class DeletionQueue {
  public:
-  void push_back(std::function<void()> fn) {
+  void push_back(const std::function<void()> &fn) {
     deletors.push_back(fn);
   }
   void flush() {
-    for (auto fn = deletors.rbegin(); fn != deletors.rend(); fn++)
+    for (auto fn = deletors.rbegin(); fn != deletors.rend(); fn++) {
       (*fn)();
+    }
     deletors.clear();
   }
 

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <compare>
 #include <cstdint>
 #include <vector>
 
@@ -24,6 +23,7 @@
 typedef uint64_t u64;
 typedef uint32_t u32;
 typedef uint16_t u16;
+typedef uint8_t u8;
 typedef int32_t i32;
 typedef int16_t i16;
 typedef float f32;
@@ -42,49 +42,65 @@ struct AllocatedImage {
 };
 
 struct AllocatedBuffer {
-  VkBuffer buffer;
-  VmaAllocation allocation;
-  VmaAllocationInfo alloc_info;
+  VkBuffer buffer{};
+  VmaAllocation allocation{};
+  VmaAllocationInfo alloc_info{};
 };
 
 struct GpuMeshBuffers {
-  AllocatedBuffer vertexBuffer;
-  AllocatedBuffer indexBuffer;
+  AllocatedBuffer vertexBuffer{};
+  AllocatedBuffer indexBuffer{};
 };
 
 struct Vertex {
   f32 pos[3];
   f32 normal[3];
+  f32 uv[2];
 };
 
 struct Texture : AllocatedImage {
-  VmaAllocationInfo alloc_info;
+  VmaAllocationInfo alloc_info{};
 };
 
 struct Sampler {
-  VkFilter magFilter, minFilter;
-  VkSamplerMipmapMode mipmapMode;
-  VkSamplerAddressMode addressModeU, addressModeV, addressModeW;
-  u32 anisotropyEnable;
-  f32 maxAnisotropy;
+  VkFilter magFilter{}, minFilter{};
+  VkSamplerMipmapMode mipmapMode{};
+  VkSamplerAddressMode addressModeU{}, addressModeV{}, addressModeW{};
+  u32 anisotropyEnable{};
+  f32 maxAnisotropy{};
 
   auto operator<=>(const Sampler &) const = default;
 };
 
 struct MeshData {
-  std::string name;
-  u32 startIndex;
-  u32 indexCount;
+  std::string name{};
+  u32 startIndex{0};
+  u32 indexCount{0};
+  i32 materialIndex{-1};
+};
+
+struct CpuImageData {
+  std::vector<u8> pixels;
+  u32 width, height;
+  bool isSrgb;
+};
+
+struct CpuMaterialData {
+  i32 baseColorImageIndex{-1}, baseColorSamplerIndex{-1};
 };
 
 struct CpuModelData {
-  std::vector<Vertex> vertices;
-  std::vector<u32> indices;
-  std::vector<MeshData> meshes;
+  std::vector<Vertex> vertices{};
+  std::vector<u32> indices{};
+  std::vector<MeshData> meshes{};
+
+  std::vector<CpuImageData> images{};
+  std::vector<Sampler> samplers{};
+  std::vector<CpuMaterialData> materials{};
 };
 
 struct DrawData {
-  glm::mat4 model;
-  GpuMeshBuffers meshBuffers;
-  std::vector<MeshData> meshes;
+  glm::mat4 model{};
+  GpuMeshBuffers meshBuffers{};
+  std::vector<MeshData> meshes{};
 };
