@@ -3,28 +3,25 @@
 #include <core/app/camera.h>
 #include <core/types.h>
 
-#include <unordered_map>
-
 #include <core/engine/engine.h>
 #include <core/loader/loader.h>
 
 class Renderer {
-public:
+ public:
   Engine engine;
   Loader loader;
   Camera camera;
 
   Renderer();
-
   static Renderer &get();
 
   void run();
   void load_model(const std::filesystem::path &filePath);
 
-private:
+ private:
   bool quit{false};
   f32 dt{0};
-  std::unordered_map<std::string, DrawData> _models;
+  std::vector<DrawData> _models;
 
   void handle_movement();
 };

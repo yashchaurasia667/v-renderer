@@ -10,7 +10,6 @@
 #include <SDL3/SDL.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 constexpr int FRAMES_IN_FLIGHT = 2;
 
@@ -71,7 +70,7 @@ class Engine {
   void request_resize();
   void init(i32 windowWidth, i32 windowHeight);
 
-  void draw_frame(std::unordered_map<std::string, DrawData> *models, Camera &camera);
+  void draw_frame(std::vector<DrawData> *models, Camera &camera);
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
   Texture upload_texture(const CpuImageData &imageData);
   VkDescriptorSet create_descriptor_set();
@@ -115,6 +114,7 @@ class Engine {
   VkPipelineLayout _graphicsPipelineLayout{};
   VkPipeline _graphicsPipeline{};
 
+  // descriptor related stuff
   VkDescriptorPool _uniformPool;
   GrowableDescriptorPool _materialPool{
     .setsPerPool = 16,
@@ -125,11 +125,17 @@ class Engine {
   ImmediateSubmit _immediate{};
   std::map<Sampler, VkSampler> _samplerCache{};
 
+  // default texture stuff
+  Texture _errorImage{};
+  VkSampler _defaultSampler;
+  VkDescriptorSet _fallbackMaterialSet;
+
   bool init_vulkan();
   bool init_swapchain();
   bool init_commands();
   bool init_graphics_pipeline();
   bool init_descriptors();
+  bool init_imgui();
 
   FrameData &get_current_frame();
   VkDescriptorPool get_pool();

@@ -99,6 +99,7 @@ struct CpuModelData {
 };
 
 struct DrawData {
+  std::string path;
   glm::mat4 model{};
   GpuMeshBuffers meshBuffers{};
   std::vector<MeshData> meshes{};

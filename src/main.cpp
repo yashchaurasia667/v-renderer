@@ -3,10 +3,10 @@
 
 int main() {
   fmt::print("V-Render\n");
-  std::filesystem::path path = "./assets/DamagedHelmet.glb";
+  // std::filesystem::path path = "./assets/DamagedHelmet.glb";
 
   Renderer app;
-  app.load_model(path);
+  // app.load_model(path);
   app.run();
 
   return 0;

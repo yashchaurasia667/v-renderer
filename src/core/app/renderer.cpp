@@ -1,8 +1,11 @@
 #include "renderer.h"
+#include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_vulkan.h"
 
 #include <cassert>
+#include <filesystem>
 #include <fmt/core.h>
-#include <vulkan/vulkan_core.h>
 
 Renderer *loadedRenderer = nullptr;
 
@@ -28,6 +31,7 @@ void Renderer::run() {
 
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+      ImGui_ImplSDL3_ProcessEvent(&event);
       if (event.type == SDL_EVENT_QUIT) {
         quit = true;
       }
@@ -37,12 +41,37 @@ void Renderer::run() {
       if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
         engine.request_resize();
       }
-      if (event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_RMASK)) {
+      if (
+        event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_RMASK) &&
+        !ImGui::GetIO().WantCaptureMouse
+      ) {
         camera.rotate(event.motion.xrel, event.motion.yrel);
       }
     }
 
-    handle_movement();
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    {
+      static char path[1024] = {};
+      static glm::vec3 pos = glm::vec3(1.0f);
+
+      ImGui::Begin("Add Models");
+      ImGui::InputText("path ", path, 1024);
+      ImGui::InputFloat("x", &pos.x);
+      ImGui::InputFloat("y", &pos.y);
+      ImGui::InputFloat("z", &pos.z);
+      if (ImGui::Button("Add Model")) {
+        load_model(std::filesystem::path(path));
+        _models.back().model = glm::translate(_models.back().model, pos);
+      }
+      ImGui::End();
+    }
+    ImGui::Render();
+
+    if (!ImGui::GetIO().WantCaptureKeyboard) {
+      handle_movement();
+    }
     engine.draw_frame(&_models, camera);
   }
 }
@@ -66,7 +95,7 @@ void Renderer::handle_movement() {
 void Renderer::load_model(const std::filesystem::path &filePath) {
   CpuModelData model = loader.load_model(filePath);
   if (model.meshes.empty() || model.vertices.empty() || model.indices.empty()) {
-    fmt::print("Failed to load model or empty model so discarding\n");
+    fmt::print("Failed to load model or empty model at: \n", filePath.string());
     return;
   }
 
@@ -97,5 +126,5 @@ void Renderer::load_model(const std::filesystem::path &filePath) {
 
     model_data.materialSets.push_back(engine.create_material_set(view, sampler));
   }
-  _models[filePath.string()] = std::move(model_data);
+  _models.push_back(model_data);
 }

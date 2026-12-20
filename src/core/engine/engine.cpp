@@ -1,5 +1,9 @@
 #include "engine.h"
 
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_vulkan.h>
+
 #include <cassert>
 #include <cstddef>
 #include <cstring>
@@ -18,7 +22,6 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -73,7 +76,7 @@ Engine::~Engine() {
   _mainDeletionQueue.flush();
 }
 
-void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camera &camera) {
+void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera) {
   if (_resizeRequested) {
     resize_swapchain();
     return;
@@ -169,9 +172,8 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
   );
 
-  for (auto &kv : *models) {
+  for (auto &model : *models) {
     VkDeviceSize offset = 0;
-    auto &model = kv.second;
     PushConstants pc = {
       .model = glm::rotate(model.model, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
     };
@@ -184,6 +186,10 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
         vkCmdBindDescriptorSets(
           cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &model.materialSets[mesh.materialIndex],
           0, nullptr
+        );
+      } else {
+        vkCmdBindDescriptorSets(
+          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &_fallbackMaterialSet, 0, nullptr
         );
       }
       vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
@@ -198,7 +204,6 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
   vkutils::transition_image(
     cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
   );
-
   VkImageBlit2 blit_region = {
     .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
     .srcSubresource =
@@ -238,7 +243,28 @@ void Engine::draw_frame(std::unordered_map<std::string, DrawData> *models, Camer
   vkCmdBlitImage2(cmd, &blit_info);
 
   vkutils::transition_image(
-    cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+    cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+  );
+  VkRenderingAttachmentInfo imgui_color_attachment = {
+    .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+    .imageView = _swapchainImageViews[img_index],
+    .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+    .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+  };
+  VkRenderingInfo render_info = {
+    .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+    .renderArea = {.offset = {0, 0}, .extent = _swapchainExtent},
+    .layerCount = 1,
+    .colorAttachmentCount = 1,
+    .pColorAttachments = &imgui_color_attachment,
+  };
+  vkCmdBeginRendering(cmd, &render_info);
+  ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
+  vkCmdEndRendering(cmd);
+
+  vkutils::transition_image(
+    cmd, _swapchainImages[img_index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
   );
   vkEndCommandBuffer(cmd);
 
@@ -328,6 +354,7 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(init_commands());
   assert(init_descriptors());
   assert(init_graphics_pipeline());
+  assert(init_imgui());
 
   _isInitialized = true;
 }
@@ -662,6 +689,61 @@ bool Engine::init_descriptors() {
     });
   }
 
+  std::vector<u8> pixels = {
+    255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255,
+  };
+  _errorImage = upload_texture(
+    CpuImageData{
+      .pixels = pixels,
+      .width = 2,
+      .height = 2,
+      .isSrgb = true,
+    }
+  );
+
+  Sampler sampler{
+    .magFilter = VK_FILTER_NEAREST,
+    .minFilter = VK_FILTER_NEAREST,
+  };
+  _defaultSampler = get_or_create_sampler(sampler);
+  _fallbackMaterialSet = create_material_set(_errorImage.imageView, _defaultSampler);
+
+  return true;
+}
+
+bool Engine::init_imgui() {
+  ImGui::CreateContext();
+  ImGui_ImplSDL3_InitForVulkan(_window);
+
+  VkPipelineRenderingCreateInfo render_info = {
+    .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+    .colorAttachmentCount = 1,
+    .pColorAttachmentFormats = &_swapchainImageFormat,
+  };
+  ImGui_ImplVulkan_InitInfo imgui_info = {
+    .ApiVersion = VK_API_VERSION_1_3,
+    .Instance = _instance,
+    .PhysicalDevice = _chosenGPU,
+    .Device = _device,
+    .QueueFamily = _graphicsQueueFamily,
+    .Queue = _graphicsQueue,
+    .DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE,
+    .MinImageCount = static_cast<u32>(_swapchainImages.size()),
+    .ImageCount = static_cast<u32>(_swapchainImages.size()),
+    .PipelineInfoMain =
+      {
+        .MSAASamples = VK_SAMPLE_COUNT_1_BIT,
+        .PipelineRenderingCreateInfo = render_info,
+      },
+    .UseDynamicRendering = true,
+  };
+  ImGui_ImplVulkan_Init(&imgui_info);
+
+  _mainDeletionQueue.push_back([]() {
+    ImGui_ImplVulkan_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+  });
   return true;
 }
 
@@ -750,6 +832,12 @@ Texture Engine::upload_texture(const CpuImageData &imageData) {
   auto view_info = vkutils::imageview_create_info(tex.image, tex.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
   vkCreateImageView(_device, &view_info, nullptr, &tex.imageView);
 
+  _mainDeletionQueue.push_back([allocator = _allocator, image = tex.image, allocation = tex.allocation,
+                                device = _device, imageView = tex.imageView]() {
+    vkDestroyImageView(device, imageView, nullptr);
+    vmaDestroyImage(allocator, image, allocation);
+  });
+
   // staging buffer
   AllocatedBuffer stagingBuffer;
   auto buffer_info =
@@ -805,12 +893,11 @@ VkDescriptorSet Engine::create_descriptor_set() {
       _materialPool.filled.push_back(pool);
       pool = get_pool();
       set_info.descriptorPool = pool;
-      _mainDeletionQueue.push_back([device = _device, pool = pool]() {
-        vkDestroyDescriptorPool(device, pool, nullptr);
-      });
     } else if (res == VK_SUCCESS) {
       _materialPool.ready.push_back(pool);
       allocated = true;
+    } else {
+      VK_CHECK(res);
     }
   }
   return descriptorSet;
@@ -875,7 +962,7 @@ void Engine::resize_swapchain() {
 bool Engine::create_swapchain(u32 width, u32 height) {
   _swapchainDeletionQueue.flush();
   vkb::SwapchainBuilder builder{_chosenGPU, _device, _surface};
-  _swapchainImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
+  _swapchainImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
   auto builder_ret = builder
                        .set_desired_format(
@@ -940,6 +1027,10 @@ VkDescriptorPool Engine::get_pool() {
     pool = create_descriptor_pool(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, _materialPool.setsPerPool);
     _materialPool.setsPerPool *= _materialPool.multiplicativeFactor;
     _materialPool.setsPerPool = _materialPool.setsPerPool > 4096 ? 4096 : _materialPool.setsPerPool;
+
+    _mainDeletionQueue.push_back([device = _device, descriptorPool = pool]() {
+      vkDestroyDescriptorPool(device, descriptorPool, nullptr);
+    });
   } else {
     pool = _materialPool.ready.back();
     _materialPool.ready.pop_back();
