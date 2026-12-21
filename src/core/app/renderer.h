@@ -24,4 +24,6 @@ class Renderer {
   std::vector<DrawData> _models;
 
   void handle_movement();
+  i32 cast_ray(f32 x, f32 y);
+
 };

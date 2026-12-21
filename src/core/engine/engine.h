@@ -46,6 +46,7 @@ struct ImmediateSubmit {
 
 struct PushConstants {
   glm::mat4 model;
+  f32 selected;
   // glm::mat4 viewProj;
 };
 
@@ -70,9 +71,12 @@ class Engine {
   void request_resize();
   void init(i32 windowWidth, i32 windowHeight);
 
-  void draw_frame(std::vector<DrawData> *models, Camera &camera);
+  void draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selectedIndex);
+
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
   Texture upload_texture(const CpuImageData &imageData);
+
+  SDL_Window *get_window();
   VkDescriptorSet create_descriptor_set();
   VkDescriptorSet create_material_set(VkImageView imageView, VkSampler sampler);
   VkSampler get_or_create_sampler(Sampler key);

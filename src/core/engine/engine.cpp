@@ -76,7 +76,7 @@ Engine::~Engine() {
   _mainDeletionQueue.flush();
 }
 
-void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera) {
+void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selectedIndex) {
   if (_resizeRequested) {
     resize_swapchain();
     return;
@@ -107,7 +107,7 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera) {
   VK_CHECK(vkResetCommandBuffer(cmd, 0));
   VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
 
-  VkClearColorValue clear_color = {{1.f, 1.f, 1.f, 1.f}};
+  VkClearColorValue clear_color = {{0.25f, 0.25f, 0.25f, 1.f}};
   vkutils::transition_image(cmd, _drawImage.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   VkRenderingAttachmentInfo color_attachment = {
     .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -172,10 +172,12 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera) {
     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
   );
 
-  for (auto &model : *models) {
+  for (size_t i = 0; i < models->size(); i++) {
+    auto &model = (*models)[i];
     VkDeviceSize offset = 0;
     PushConstants pc = {
-      .model = glm::rotate(model.model, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+      .model = model.model,
+      .selected = (i32)i == selectedIndex ? 1.f : 0.f,
     };
 
     vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants), &pc);
@@ -942,6 +944,8 @@ VkSampler Engine::get_or_create_sampler(Sampler key) {
     return it->second;
   }
 }
+
+SDL_Window *Engine::get_window() { return _window; }
 
 // ------------------------
 // --- helper functions ---

@@ -214,6 +214,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     model_data.materials.push_back(std::move(material_data));
   }
 
+  fmt::print("\n");
   fmt::print("sampler size: {}\n", model_data.samplers.size());
   fmt::print("images size: {}\n", model_data.images.size());
   fmt::print(
@@ -221,5 +222,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     model_data.images[0].width * model_data.images[0].height * 4
   );
   fmt::print("materials size: {}\n", model_data.materials.size());
+  fmt::print("\n");
+
   return model_data;
 }

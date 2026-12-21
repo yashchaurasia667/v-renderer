@@ -105,4 +105,6 @@ struct DrawData {
   std::vector<MeshData> meshes{};
   std::vector<Texture> textures;
   std::vector<VkDescriptorSet> materialSets;
+  glm::vec3 aabbMin{};
+  glm::vec3 aabbMax{};
 };

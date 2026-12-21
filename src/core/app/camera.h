@@ -22,10 +22,8 @@ public:
     return glm::lookAt(pos, pos + get_forward(), glm::vec3(0.0f, 1.0f, 0.0f));
   }
 
-  glm::mat4 get_proj(float aspect, float nearPlane = 0.1f,
-                     float farPlane = 1000.0f) const {
-    glm::mat4 proj =
-        glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+  glm::mat4 get_proj(float aspect, float nearPlane = 0.1f, float farPlane = 1000.0f) const {
+    glm::mat4 proj = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
     proj[1][1] *= -1;
     return proj;
   }
