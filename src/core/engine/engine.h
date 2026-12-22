@@ -115,8 +115,8 @@ class Engine {
   VmaAllocator _allocator{nullptr};
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
 
-  VkPipelineLayout _graphicsPipelineLayout{};
-  VkPipeline _graphicsPipeline{};
+  VkPipelineLayout _graphicsPipelineLayout{}, _gridPipelineLayout;
+  VkPipeline _graphicsPipeline{}, _gridPipeline{};
 
   // descriptor related stuff
   VkDescriptorPool _uniformPool;

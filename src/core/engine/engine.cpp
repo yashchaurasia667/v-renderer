@@ -168,9 +168,7 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selec
     .cameraPos = camera.pos,
   };
   memcpy(curr_frame.uniformBuffer.alloc_info.pMappedData, &sc, sizeof(SceneData));
-  vkCmdBindDescriptorSets(
-    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
-  );
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr);
 
   for (size_t i = 0; i < models->size(); i++) {
     auto &model = (*models)[i];
@@ -197,6 +195,12 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selec
       vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
     }
   }
+
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _gridPipeline);
+  vkCmdSetViewport(cmd, 0, 1, &viewport);
+  vkCmdSetScissor(cmd, 0, 1, &scissor);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _gridPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr);
+  vkCmdDraw(cmd, 6, 1, 0, 0);
 
   vkCmdEndRendering(cmd);
 
@@ -565,6 +569,7 @@ bool Engine::init_commands() {
 }
 
 bool Engine::init_graphics_pipeline() {
+  // main graphics pipeline
   VkShaderModule vertex_module = vkutils::load_shader_module("build/shaders/default.vert.spv", _device);
   VkShaderModule fragment_module = vkutils::load_shader_module("build/shaders/default.frag.spv", _device);
   assert(vertex_module != VK_NULL_HANDLE);
@@ -620,6 +625,43 @@ bool Engine::init_graphics_pipeline() {
   vkDestroyShaderModule(_device, fragment_module, nullptr);
   _mainDeletionQueue.push_back([device = _device, graphicsPipeline = _graphicsPipeline,
                                 pipelineLayout = _graphicsPipelineLayout]() {
+    vkDestroyPipeline(device, graphicsPipeline, nullptr);
+    vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+  });
+
+  // grid pipeline
+  VkShaderModule grid_vert = vkutils::load_shader_module("build/shaders/grid.vert.spv", _device);
+  VkShaderModule grid_frag = vkutils::load_shader_module("build/shaders/grid.frag.spv", _device);
+  if (grid_vert == VK_NULL_HANDLE || grid_frag == VK_NULL_HANDLE) {
+    show_error(
+      "Failed to load grid shader at: {}\nThe reference grid will not be loaded\n",
+      "./shaders/grid.frag, ./shaders/grid.vert"
+    );
+    vkDestroyShaderModule(_device, grid_vert, nullptr);
+    vkDestroyShaderModule(_device, grid_frag, nullptr);
+    return true;
+  }
+
+  builder.clear();
+  builder.set_shaders(grid_vert, VK_SHADER_STAGE_VERTEX_BIT);
+  builder.set_shaders(grid_frag, VK_SHADER_STAGE_FRAGMENT_BIT);
+  builder.set_color_attachment_format(_drawImage.imageFormat);
+  builder.set_depth_attachment_format(_depthImage.imageFormat);
+  builder.enable_depthtest(false, VK_COMPARE_OP_LESS);
+  builder.enable_blending();
+
+  VkPipelineLayoutCreateInfo grid_layout_info = {
+    .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+    .setLayoutCount = 1,
+    .pSetLayouts = &_globalSetLayout,
+  };
+  VK_CHECK(vkCreatePipelineLayout(_device, &grid_layout_info, nullptr, &_gridPipelineLayout));
+  _gridPipeline = builder.build(_device, _gridPipelineLayout);
+
+  vkDestroyShaderModule(_device, grid_vert, nullptr);
+  vkDestroyShaderModule(_device, grid_frag, nullptr);
+  _mainDeletionQueue.push_back([device = _device, graphicsPipeline = _gridPipeline,
+                                pipelineLayout = _gridPipelineLayout]() {
     vkDestroyPipeline(device, graphicsPipeline, nullptr);
     vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
   });

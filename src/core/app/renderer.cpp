@@ -1,5 +1,4 @@
 #include "renderer.h"
-#include "glm/ext.hpp"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
@@ -70,7 +69,7 @@ void Renderer::run() {
       ImGui::InputFloat("z", &pos.z);
       if (ImGui::Button("Add Model")) {
         load_model(std::filesystem::path(path));
-        _models.back().model = glm::translate(_models.back().model, pos);
+          _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
       }
       ImGui::End();
     }

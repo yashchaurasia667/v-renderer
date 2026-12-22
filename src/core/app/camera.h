@@ -4,7 +4,7 @@
 
 class Camera {
 public:
-  glm::vec3 pos{0.0f, 0.0f, 5.0f};
+  glm::vec3 pos{0.0f, 0.1f, 5.0f};
 
   float speed{5.0f}, sensitivity{0.1f};
   float fov{45.0f}, yaw{-90.0f}, pitch{0};
