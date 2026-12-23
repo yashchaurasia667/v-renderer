@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fmt/core.h>
 #include <limits>
@@ -69,7 +70,7 @@ void Renderer::run() {
       ImGui::InputFloat("z", &pos.z);
       if (ImGui::Button("Add Model")) {
         load_model(std::filesystem::path(path));
-          _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
+        _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
       }
       ImGui::End();
     }
@@ -114,7 +115,7 @@ void Renderer::load_model(const std::filesystem::path &filePath) {
 
   GpuMeshBuffers buffers = engine.upload_model(model.vertices, model.indices);
   DrawData model_data = {
-    .model = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0.f, 1.f, 0.f)),
+    .model = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.f, 0.f, 0.f)),
     .meshBuffers = buffers,
     .meshes = std::move(model.meshes),
     .aabbMin = aabb_min,
@@ -137,11 +138,37 @@ void Renderer::load_model(const std::filesystem::path &filePath) {
       model_data.materialSets.push_back(VK_NULL_HANDLE);
       continue;
     }
+    AllocatedBuffer buf = engine.create_material_buffer();
+    memcpy(buf.alloc_info.pMappedData, &mat.factors, sizeof(MaterialFactors));
 
-    VkImageView view = model_data.textures[mat.baseColorImageIndex].imageView;
-    VkSampler sampler = engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex]);
+    // VkImageView view = model_data.textures[mat.baseColorImageIndex].imageView;
+    // VkSampler sampler = engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex]);
 
-    model_data.materialSets.push_back(engine.create_material_set(view, sampler));
+    std::array<VkImageView, 5> views = {
+      mat.baseColorImageIndex >= 0 ? model_data.textures[mat.baseColorImageIndex].imageView : VK_NULL_HANDLE,
+      mat.metallicRoughnessImageIndex >= 0 ? model_data.textures[mat.metallicRoughnessImageIndex].imageView
+                                           : VK_NULL_HANDLE,
+      mat.normalMapImageIndex >= 0 ? model_data.textures[mat.normalMapImageIndex].imageView : VK_NULL_HANDLE,
+      mat.emissiveMapImageIndex >= 0 ? model_data.textures[mat.emissiveMapImageIndex].imageView : VK_NULL_HANDLE,
+      mat.OcclusionMapImageIndex >= 0 ? model_data.textures[mat.OcclusionMapImageIndex].imageView : VK_NULL_HANDLE,
+    };
+
+    std::array<VkSampler, 5> samplers = {
+      mat.baseColorSamplerIndex >= 0 ? engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex])
+                                     : VK_NULL_HANDLE,
+      mat.metallicRoughnessSamplerIndex >= 0
+        ? engine.get_or_create_sampler(model.samplers[mat.metallicRoughnessSamplerIndex])
+        : VK_NULL_HANDLE,
+      mat.normalMapSamplerIndex >= 0 ? engine.get_or_create_sampler(model.samplers[mat.normalMapSamplerIndex])
+                                     : VK_NULL_HANDLE,
+      mat.emissiveMapSamplerIndex >= 0 ? engine.get_or_create_sampler(model.samplers[mat.emissiveMapSamplerIndex])
+                                       : VK_NULL_HANDLE,
+      mat.OcclusionMapSamplerIndex >= 0 ? engine.get_or_create_sampler(model.samplers[mat.OcclusionMapSamplerIndex])
+                                        : VK_NULL_HANDLE,
+    };
+
+    model_data.materialSets.push_back(engine.create_material_set(views, samplers, buf.buffer));
+    model_data.materialFactors.push_back(buf);
   }
   _models.push_back(model_data);
 }

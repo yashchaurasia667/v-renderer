@@ -198,19 +198,40 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     model_data.images.push_back(std::move(img_data));
   }
 
+  auto resolve_texture = [&](const auto &texture_info, i32 &out_image_idx, i32 &out_sampler_idx) {
+    if (texture_info.has_value()) {
+      const auto &tex = asset->textures[texture_info->textureIndex];
+      if (tex.imageIndex.has_value()) out_image_idx = tex.imageIndex.value();
+      if (tex.samplerIndex.has_value()) out_sampler_idx = tex.samplerIndex.value();
+    }
+  };
+
   for (auto &mat : asset->materials) {
     CpuMaterialData material_data{};
+    resolve_texture(
+      mat.pbrData.baseColorTexture, material_data.baseColorImageIndex, material_data.baseColorSamplerIndex
+    );
+    resolve_texture(
+      mat.pbrData.metallicRoughnessTexture, material_data.metallicRoughnessImageIndex,
+      material_data.metallicRoughnessSamplerIndex
+    );
+    resolve_texture(mat.normalTexture, material_data.normalMapImageIndex, material_data.normalMapSamplerIndex);
+    resolve_texture(mat.emissiveTexture, material_data.emissiveMapImageIndex, material_data.emissiveMapSamplerIndex);
+    resolve_texture(mat.occlusionTexture, material_data.OcclusionMapImageIndex, material_data.OcclusionMapSamplerIndex);
+
     if (mat.pbrData.baseColorTexture.has_value()) {
-      auto tex_index = mat.pbrData.baseColorTexture->textureIndex;
-      const auto &tex = asset->textures[tex_index];
-      if (tex.imageIndex.has_value()) {
-        material_data.baseColorImageIndex = tex.imageIndex.value();
-        model_data.images[material_data.baseColorImageIndex].isSrgb = true;
-      }
-      if (tex.samplerIndex.has_value()) {
-        material_data.baseColorSamplerIndex = tex.samplerIndex.value();
-      }
+      model_data.images[material_data.baseColorImageIndex].isSrgb = true;
     }
+    if (mat.emissiveTexture.has_value()) {
+      model_data.images[material_data.emissiveMapImageIndex].isSrgb = true;
+    }
+
+    auto cf = mat.pbrData.baseColorFactor;
+    material_data.factors.baseColorFactor = glm::vec4(cf.x(), cf.y(), cf.z(), cf.w());
+    material_data.factors.emissiveFactor = glm::vec3(mat.emissiveFactor.x(), mat.emissiveFactor.y(), mat.emissiveFactor.z());
+    material_data.factors.metallicFactor = mat.pbrData.metallicFactor;
+    material_data.factors.roughnessFactor = mat.pbrData.roughnessFactor;
+
     model_data.materials.push_back(std::move(material_data));
   }
 

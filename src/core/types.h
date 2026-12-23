@@ -1,5 +1,6 @@
 #pragma once
 
+#include "fastgltf/types.hpp"
 #include <cstdint>
 #include <vector>
 
@@ -84,8 +85,24 @@ struct CpuImageData {
   bool isSrgb;
 };
 
+struct MaterialFactors {
+  glm::vec4 baseColorFactor{1.f};
+  glm::vec3 emissiveFactor{0.f};
+  float metallicFactor{1.f};
+  float roughnessFactor{1.f};
+  float _pad[3]{}; // std140 alignment padding
+};
+
 struct CpuMaterialData {
   i32 baseColorImageIndex{-1}, baseColorSamplerIndex{-1};
+  i32 metallicRoughnessImageIndex{-1}, metallicRoughnessSamplerIndex{-1};
+  i32 normalMapImageIndex{-1}, normalMapSamplerIndex{-1};
+  i32 emissiveMapImageIndex{-1}, emissiveMapSamplerIndex{-1};
+  i32 OcclusionMapImageIndex{-1}, OcclusionMapSamplerIndex{-1};
+  MaterialFactors factors;
+  // glm::vec4 baseColorFactor{};
+  // glm::vec3 emissiveFactor{};
+  // f32 metallicFactor{0.0}, roughnessFactor{0.0};
 };
 
 struct CpuModelData {
@@ -101,10 +118,14 @@ struct CpuModelData {
 struct DrawData {
   std::string path;
   glm::mat4 model{};
+
   GpuMeshBuffers meshBuffers{};
   std::vector<MeshData> meshes{};
   std::vector<Texture> textures;
+
   std::vector<VkDescriptorSet> materialSets;
+  std::vector<AllocatedBuffer> materialFactors;
+
   glm::vec3 aabbMin{};
   glm::vec3 aabbMax{};
 };

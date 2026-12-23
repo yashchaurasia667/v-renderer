@@ -78,7 +78,12 @@ class Engine {
 
   SDL_Window *get_window();
   VkDescriptorSet create_descriptor_set();
-  VkDescriptorSet create_material_set(VkImageView imageView, VkSampler sampler);
+  // VkDescriptorSet create_material_set(VkImageView imageView, VkSampler sampler);
+  VkDescriptorSet create_material_set(
+    const std::array<VkImageView, 5> &imageViews, const std::array<VkSampler, 5> &samplers,
+    VkBuffer materialFactorsBuffer
+  );
+  AllocatedBuffer create_material_buffer();
   VkSampler get_or_create_sampler(Sampler key);
 
  private:
@@ -146,6 +151,6 @@ class Engine {
   void immediate_submit(std::function<void(VkCommandBuffer cmd)> &&function);
 
   bool create_swapchain(u32 width, u32 height);
-  VkDescriptorPool create_descriptor_pool(VkDescriptorType type, u32 setsPerPool);
+  VkDescriptorPool create_descriptor_pool(std::vector<VkDescriptorPoolSize> poolSizes, u32 setsPerPool);
   void resize_swapchain();
 };

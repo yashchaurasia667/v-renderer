@@ -5,7 +5,6 @@
 
 #include <core/types.h>
 #include <fmt/core.h>
-#include <vulkan/vulkan_core.h>
 
 namespace vkutils {
 

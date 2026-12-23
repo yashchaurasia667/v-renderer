@@ -17,10 +17,14 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec3 normal;
 layout(location = 1) out vec2 uv;
 layout(location = 2) flat out float selected;
+layout(location = 3) out vec3 worldPos;
 
 void main() {
-  gl_Position = sc.viewProj * pc.model * vec4(aPos.x, aPos.y, aPos.z, 1.0f);
-  normal = mat3(pc.model) * aNorm;
+  vec4 worldPosition = pc.model * vec4(aPos, 1.0f);
+  normal = normalize(mat3(pc.model) * aNorm);
   uv = aUv;
   selected = pc.selected;
+  worldPos = worldPosition.xyz;
+
+  gl_Position = sc.viewProj * worldPosition;
 }
