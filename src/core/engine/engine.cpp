@@ -23,7 +23,6 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -696,7 +695,7 @@ bool Engine::init_environment_map() {
     .width = static_cast<u32>(img_width),
     .height = static_cast<u32>(img_height),
   };
-  _environmentMap.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+  _environmentMap.imageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
 
   VkImageCreateInfo img_info = vkutils::image_create_info(
     VK_IMAGE_TYPE_2D, _environmentMap.imageFormat,

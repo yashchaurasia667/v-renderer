@@ -13,7 +13,7 @@ layout(set = 0, binding = 0) uniform SceneData {
   vec3 cameraPos;
   float _pad;
 } sc;
-layout(set = 0, binding = 1) uniform Sampler2D envMap;
+layout(set = 0, binding = 1) uniform sampler2D envMap;
 
 layout(set = 1, binding = 0) uniform sampler2D albedoMap;
 layout(set = 1, binding = 1) uniform sampler2D metallicRoughnessMap;
@@ -34,6 +34,14 @@ layout(location = 0) out vec4 FragColor;
 const vec3 light_color = vec3(1.0);
 const vec3 L = normalize(vec3(1.0, 2.0, 1.0));
 const vec4 selected_color = vec4(0.85, 0.48, 0.22, 1.0);
+
+vec2 sampleEquirectangular(vec3 dir) {
+  const vec2 invAtan = vec2(0.1591549, 0.3183099); // 1/(2*PI), 1/PI
+  vec2 uv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0)));
+  uv *= invAtan;
+  uv += 0.5;
+  return uv;
+}
 
 void main() {
   vec4 baseColor = texture(albedoMap, uv) * mat.baseColorFactor;
@@ -57,11 +65,9 @@ void main() {
   vec3 halfWay = normalize(L + viewDir);
   vec3 reflected = reflect(-viewDir, surfaceNormal);
 
-  // fake sky
-  float skyFactor = clamp(reflected.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 groundColor = vec3(0.15, 0.15, 0.18);
-  vec3 skyColor = vec3(1.0);
-  vec3 proceduralSky = mix(groundColor, skyColor, skyFactor);
+  // hdri sampling
+  vec2 envUv = sampleEquirectangular(reflected);
+  vec3 envReflection = texture(envMap, envUv).rgb;
 
   // ambient & diffuse
   float ambientFactor = 0.1;
@@ -77,9 +83,10 @@ void main() {
 
   // reflections
   float fresnel = metallic + (1.0 - metallic) * pow(1.0 - max(dot(surfaceNormal, viewDir), 0.0), 5.0);
-  vec3 iblSpecular = proceduralSky * mix(vec3(0.04), baseColor.rgb, fresnel);
+  vec3 iblSpecular = envReflection * mix(vec3(0.04), baseColor.rgb, fresnel) * (1.0 - roughness);
 
   vec3 color = (diffuse + specular + iblSpecular) * occlusion + emissiveColor;
+  color = pow(color, vec3(1.0 / 1.2)); // smol gamma correction
   FragColor = vec4(color, baseColor.a);
   if (selected > 0.5) {
     FragColor = mix(FragColor, selected_color, 0.3);
