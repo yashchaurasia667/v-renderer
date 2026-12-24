@@ -606,6 +606,12 @@ bool Engine::init_graphics_pipeline() {
       .binding = 0,
       .format = VK_FORMAT_R32G32_SFLOAT,
       .offset = offsetof(Vertex, uv),
+    },
+    {
+      .location = 3,
+      .binding = 0,
+      .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+      .offset = offsetof(Vertex, tangent),
     }
   };
   builder.set_vertex_input_description(sizeof(Vertex), attributes);

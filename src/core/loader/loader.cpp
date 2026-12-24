@@ -3,6 +3,7 @@
 #include <cassert>
 #include <core/types.h>
 #include <fmt/core.h>
+#include <mikktspace.h>
 #include <variant>
 
 #include <fastgltf/math.hpp>
@@ -11,6 +12,10 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+
+// ------------------------
+// --- helper functions ---
+// ------------------------
 
 static VkFilter extract_filter(fastgltf::Filter filter) {
   switch (filter) {
@@ -50,6 +55,55 @@ static VkSamplerAddressMode extract_wrap(fastgltf::Wrap wrap) {
   }
 }
 
+// ---------------------------------
+// --- mikkt callback  functions ---
+// ---------------------------------
+
+static int mikk_getNumFaces(const SMikkTSpaceContext *pContext) {
+  auto *data = static_cast<MikkUserData *>(pContext->m_pUserData);
+  return static_cast<int>(data->vertices->size() / 3);
+}
+
+static int mikk_getNumVerticesOfFace(const SMikkTSpaceContext *pContext, const int iFace) { return 3; }
+
+static void mikk_getPosition(const SMikkTSpaceContext *pContext, float fvPosOut[], const int iFace, const int iVert) {
+  auto *data = static_cast<MikkUserData *>(pContext->m_pUserData);
+  const Vertex &v = (*data->vertices)[iFace * 3 + iVert];
+  fvPosOut[0] = v.pos[0];
+  fvPosOut[1] = v.pos[1];
+  fvPosOut[2] = v.pos[2];
+}
+
+static void mikk_getNormal(const SMikkTSpaceContext *pContext, float fvNormOut[], const int iFace, const int iVert) {
+  auto *data = static_cast<MikkUserData *>(pContext->m_pUserData);
+  const Vertex &v = (*data->vertices)[iFace * 3 + iVert];
+  fvNormOut[0] = v.normal[0];
+  fvNormOut[1] = v.normal[1];
+  fvNormOut[2] = v.normal[2];
+}
+
+static void mikk_getTexCoord(const SMikkTSpaceContext *pContext, float fvTexcOut[], const int iFace, const int iVert) {
+  auto *data = static_cast<MikkUserData *>(pContext->m_pUserData);
+  const Vertex &v = (*data->vertices)[iFace * 3 + iVert];
+  fvTexcOut[0] = v.uv[0];
+  fvTexcOut[1] = v.uv[1];
+}
+
+static void mikk_setTSpaceBasic(
+  const SMikkTSpaceContext *pContext, const float fvTangent[], const float fSign, const int iFace, const int iVert
+) {
+  auto *data = static_cast<MikkUserData *>(pContext->m_pUserData);
+  Vertex &v = (*data->vertices)[iFace * 3 + iVert];
+  v.tangent[0] = fvTangent[0];
+  v.tangent[1] = fvTangent[1];
+  v.tangent[2] = fvTangent[2];
+  v.tangent[3] = fSign;
+}
+
+// ---------------------
+// --- api functions ---
+// ---------------------
+
 CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
   auto data = fastgltf::GltfDataBuffer::FromPath(filePath);
   if (data.error() != fastgltf::Error::None) {
@@ -78,6 +132,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
       auto pos_attr = primitive.findAttribute("POSITION");
       auto norm_attr = primitive.findAttribute("NORMAL");
       auto uv_attr = primitive.findAttribute("TEXCOORD_0");
+      // auto tangent_attr = primitive.findAttribute("TANGENT");
       if (pos_attr == primitive.attributes.end() || norm_attr == primitive.attributes.end()) {
         continue;
       }
@@ -113,6 +168,18 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
           }
         );
       }
+
+      // vertex tangent
+      // if (tangent_attr != primitive.attributes.end()) {
+      //   fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
+      //     asset.get(), asset->accessors[tangent_attr->accessorIndex], [&](fastgltf::math::fvec4 v, size_t idx) {
+      //       model_data.vertices[baseVertex + idx].tangent[0] = v.x();
+      //       model_data.vertices[baseVertex + idx].tangent[1] = v.y();
+      //       model_data.vertices[baseVertex + idx].tangent[2] = v.z();
+      //       model_data.vertices[baseVertex + idx].tangent[3] = v.w();
+      //     }
+      //   );
+      // }
 
       // indices
       if (primitive.indicesAccessor.has_value()) {
@@ -228,12 +295,46 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
 
     auto cf = mat.pbrData.baseColorFactor;
     material_data.factors.baseColorFactor = glm::vec4(cf.x(), cf.y(), cf.z(), cf.w());
-    material_data.factors.emissiveFactor = glm::vec3(mat.emissiveFactor.x(), mat.emissiveFactor.y(), mat.emissiveFactor.z());
+    material_data.factors.emissiveFactor =
+      glm::vec3(mat.emissiveFactor.x(), mat.emissiveFactor.y(), mat.emissiveFactor.z());
     material_data.factors.metallicFactor = mat.pbrData.metallicFactor;
     material_data.factors.roughnessFactor = mat.pbrData.roughnessFactor;
 
     model_data.materials.push_back(std::move(material_data));
   }
+
+  // resolve tangents
+  std::vector<Vertex> vertices(model_data.indices.size());
+  for (u32 i = 0; i < model_data.indices.size(); i++) {
+    vertices[i] = model_data.vertices[model_data.indices[i]];
+  }
+  MikkUserData user_data{};
+  user_data.vertices = &vertices;
+
+  SMikkTSpaceInterface iface{};
+  iface.m_getNumFaces = mikk_getNumFaces;
+  iface.m_getNumVerticesOfFace = mikk_getNumVerticesOfFace;
+  iface.m_getPosition = mikk_getPosition;
+  iface.m_getNormal = mikk_getNormal;
+  iface.m_getTexCoord = mikk_getTexCoord;
+  iface.m_setTSpaceBasic = mikk_setTSpaceBasic;
+
+  SMikkTSpaceContext mikkTContext = {.m_pInterface = &iface, .m_pUserData = &user_data};
+  genTangSpaceDefault(&mikkTContext);
+
+  // TODO: REWELD USING PER VERTEX HASHING LATER
+  model_data.vertices = std::move(vertices);
+  model_data.indices.resize(model_data.vertices.size());
+  for (u32 i = 0; i < model_data.vertices.size(); i++) {
+    model_data.indices[i] = i;
+  }
+
+  // for (u32 i = 0; i < model_data.indices.size(); i++) {
+  //   model_data.vertices[model_data.indices[i]].tangent[0] = vertices[i].tangent[0];
+  //   model_data.vertices[model_data.indices[i]].tangent[1] = vertices[i].tangent[1];
+  //   model_data.vertices[model_data.indices[i]].tangent[2] = vertices[i].tangent[2];
+  //   model_data.vertices[model_data.indices[i]].tangent[3] = vertices[i].tangent[3];
+  // }
 
   fmt::print("\n");
   fmt::print("sampler size: {}\n", model_data.samplers.size());

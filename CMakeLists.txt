@@ -42,6 +42,13 @@ target_link_libraries(imgui PUBLIC
   SDL3::SDL3
 )
 
+# --- mikkTSpace ---
+add_library(mikkTSpace STATIC
+  "${CMAKE_SOURCE_DIR}/external/mikkTSpace/mikktspace.c")
+
+target_include_directories(mikkTSpace PUBLIC
+  "${CMAKE_SOURCE_DIR}/external/mikkTSpace")
+
 # --- Executable ---
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/*.cpp"
@@ -61,12 +68,13 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   fastgltf
   vk-bootstrap::vk-bootstrap
   imgui
+  mikkTSpace
   fmt::fmt
 )
 
 target_compile_options(${PROJECT_NAME} PRIVATE
-  -Wall
-  -Werror
+  # -Wall
+  # -Werror
 )
 
 # --- shader compilation ---

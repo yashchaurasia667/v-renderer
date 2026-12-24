@@ -70,7 +70,7 @@ void Renderer::run() {
       ImGui::InputFloat("z", &pos.z);
       if (ImGui::Button("Add Model")) {
         load_model(std::filesystem::path(path));
-        _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
+        // _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
       }
       ImGui::End();
     }
@@ -101,6 +101,7 @@ void Renderer::handle_movement() {
 
 void Renderer::load_model(const std::filesystem::path &filePath) {
   CpuModelData model = loader.load_model(filePath);
+  fmt::print("vertices: {}\nindices: {}\nmeshes: {}\n", model.vertices.size(), model.indices.size(), model.meshes.size());
   if (model.meshes.empty() || model.vertices.empty() || model.indices.empty()) {
     fmt::print("Failed to load model or empty model at: \n", filePath.string());
     return;

@@ -56,6 +56,7 @@ struct Vertex {
   f32 pos[3];
   f32 normal[3];
   f32 uv[2];
+  f32 tangent[4];
 };
 
 struct Texture : AllocatedImage {
@@ -100,9 +101,6 @@ struct CpuMaterialData {
   i32 emissiveMapImageIndex{-1}, emissiveMapSamplerIndex{-1};
   i32 OcclusionMapImageIndex{-1}, OcclusionMapSamplerIndex{-1};
   MaterialFactors factors;
-  // glm::vec4 baseColorFactor{};
-  // glm::vec3 emissiveFactor{};
-  // f32 metallicFactor{0.0}, roughnessFactor{0.0};
 };
 
 struct CpuModelData {
