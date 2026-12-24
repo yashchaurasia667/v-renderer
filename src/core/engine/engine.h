@@ -78,7 +78,6 @@ class Engine {
 
   SDL_Window *get_window();
   VkDescriptorSet create_descriptor_set();
-  // VkDescriptorSet create_material_set(VkImageView imageView, VkSampler sampler);
   VkDescriptorSet create_material_set(
     const std::array<VkImageView, 5> &imageViews, const std::array<VkSampler, 5> &samplers,
     VkBuffer materialFactorsBuffer
@@ -116,6 +115,7 @@ class Engine {
   std::vector<VkSemaphore> _renderSemaphores;
 
   AllocatedImage _depthImage{};
+  AllocatedImage _environmentMap{};
 
   VmaAllocator _allocator{nullptr};
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
@@ -143,6 +143,7 @@ class Engine {
   bool init_swapchain();
   bool init_commands();
   bool init_graphics_pipeline();
+  bool init_environment_map();
   bool init_descriptors();
   bool init_imgui();
 

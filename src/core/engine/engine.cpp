@@ -1,4 +1,5 @@
 #include "engine.h"
+#include <stb_image.h>
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -364,6 +365,7 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   assert(init_vulkan());
   assert(init_swapchain());
   assert(init_commands());
+  assert(init_environment_map());
   assert(init_descriptors());
   assert(init_graphics_pipeline());
   assert(init_imgui());
@@ -681,21 +683,108 @@ bool Engine::init_graphics_pipeline() {
   return true;
 }
 
+bool Engine::init_environment_map() {
+  // load the hdri
+  i32 img_width, img_height, channels;
+  f32 *pixels = stbi_loadf("./assets/minedump_flats_2k.hdr", &img_width, &img_height, &channels, STBI_rgb_alpha);
+  if (!pixels) {
+    show_error("Failed to load HDRI file at ./assets/minedump_flats_2k.hdr");
+    return false;
+  }
+
+  _environmentMap.imageExtent = VkExtent2D{
+    .width = static_cast<u32>(img_width),
+    .height = static_cast<u32>(img_height),
+  };
+  _environmentMap.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+  VkImageCreateInfo img_info = vkutils::image_create_info(
+    VK_IMAGE_TYPE_2D, _environmentMap.imageFormat,
+    VkExtent3D{_environmentMap.imageExtent.width, _environmentMap.imageExtent.height, 1},
+    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+  );
+  VmaAllocationCreateInfo alloc_info = vkutils::allocation_create_info(VMA_MEMORY_USAGE_GPU_ONLY);
+  vmaCreateImage(_allocator, &img_info, &alloc_info, &_environmentMap.image, &_environmentMap.allocation, nullptr);
+  _mainDeletionQueue.push_back([allocator = _allocator, image = _environmentMap.image,
+                                allocation = _environmentMap.allocation]() {
+    vmaDestroyImage(allocator, image, allocation);
+  });
+
+  VkImageViewCreateInfo view_info =
+    vkutils::imageview_create_info(_environmentMap.image, _environmentMap.imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+  VK_CHECK(vkCreateImageView(_device, &view_info, nullptr, &_environmentMap.imageView));
+  _mainDeletionQueue.push_back([device = _device, imageView = _environmentMap.imageView]() {
+    vkDestroyImageView(device, imageView, nullptr);
+  });
+
+  AllocatedBuffer stagingBuffer;
+  size_t bufferSize = static_cast<size_t>(img_width) * img_height * 4 * sizeof(float);
+  auto buffer_info = vkutils::buffer_create_info(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  alloc_info = vkutils::allocation_create_info(
+    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT
+  );
+  vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &stagingBuffer.buffer, &stagingBuffer.allocation, &stagingBuffer.alloc_info
+  );
+  memcpy(stagingBuffer.alloc_info.pMappedData, pixels, bufferSize);
+  stbi_image_free(pixels);
+
+  immediate_submit([&](VkCommandBuffer cmd) {
+    VkBufferImageCopy region = {
+      .bufferOffset = 0,
+      .bufferRowLength = 0,
+      .bufferImageHeight = 0,
+      .imageSubresource =
+        VkImageSubresourceLayers{
+          .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+          .mipLevel = 0,
+          .baseArrayLayer = 0,
+          .layerCount = 1,
+        },
+      .imageOffset = {0},
+      .imageExtent = VkExtent3D{_environmentMap.imageExtent.width, _environmentMap.imageExtent.height, 1},
+    };
+    vkutils::transition_image(
+      cmd, _environmentMap.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+    );
+    vkCmdCopyBufferToImage(
+      cmd, stagingBuffer.buffer, _environmentMap.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region
+    );
+    vkutils::transition_image(
+      cmd, _environmentMap.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
+  });
+  vmaDestroyBuffer(_allocator, stagingBuffer.buffer, stagingBuffer.allocation);
+
+  return true;
+}
+
 bool Engine::init_descriptors() {
+  // global descriptor
   VkDescriptorSetLayoutBinding binding_0 = {
     .binding = 0,
     .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
     .descriptorCount = 1,
     .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
   };
+  VkDescriptorSetLayoutBinding binding_1 = {
+    .binding = 1,
+    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+    .descriptorCount = 1,
+    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+  };
+  std::vector<VkDescriptorSetLayoutBinding> globalBindinds = {binding_0, binding_1};
   VkDescriptorSetLayoutCreateInfo layout_info = {
-    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &binding_0
+    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+    .bindingCount = static_cast<u32>(globalBindinds.size()),
+    .pBindings = globalBindinds.data(),
   };
   VK_CHECK(vkCreateDescriptorSetLayout(_device, &layout_info, nullptr, &_globalSetLayout));
 
+  // material descriptor
   binding_0.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   binding_0.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-  VkDescriptorSetLayoutBinding binding_1 = {
+  binding_1 = {
     .binding = 1,
     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
     .descriptorCount = 1,
@@ -739,8 +828,10 @@ bool Engine::init_descriptors() {
     vkDestroyDescriptorSetLayout(device, materialLayout, nullptr);
   });
 
+  // global discriptor pool
   std::vector<VkDescriptorPoolSize> poolSizes = {
-    {.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = 1},
+    {.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = static_cast<u32>(FRAMES_IN_FLIGHT)},
+    {.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = static_cast<u32>(FRAMES_IN_FLIGHT)},
   };
   _uniformPool = create_descriptor_pool(std::move(poolSizes), FRAMES_IN_FLIGHT);
   _mainDeletionQueue.push_back([device = _device, descriptorPool = _uniformPool]() {
@@ -757,6 +848,17 @@ bool Engine::init_descriptors() {
     .descriptorSetCount = 1,
     .pSetLayouts = &_globalSetLayout,
   };
+
+  Sampler cubeSamplerKey{
+    .magFilter = VK_FILTER_LINEAR,
+    .minFilter = VK_FILTER_LINEAR,
+    .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+    .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+    .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+    .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+  };
+  VkSampler cubeSampler = get_or_create_sampler(cubeSamplerKey);
+
   for (auto &frame : _frames) {
     VK_CHECK(vkAllocateDescriptorSets(_device, &set_info, &frame.descriptorSet));
     VK_CHECK(vmaCreateBuffer(
@@ -764,21 +866,39 @@ bool Engine::init_descriptors() {
       &frame.uniformBuffer.alloc_info
     ));
 
-    VkDescriptorBufferInfo descriptor_buffer_info = {
+    VkDescriptorBufferInfo sceneInfo = {
       .buffer = frame.uniformBuffer.buffer,
       .offset = 0,
       .range = sizeof(SceneData),
     };
-    VkWriteDescriptorSet write_descriptor = {
+    VkWriteDescriptorSet writeScene = {
       .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
       .dstSet = frame.descriptorSet,
       .dstBinding = 0,
       .dstArrayElement = 0,
       .descriptorCount = 1,
       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-      .pBufferInfo = &descriptor_buffer_info,
+      .pBufferInfo = &sceneInfo,
     };
-    vkUpdateDescriptorSets(_device, 1, &write_descriptor, 0, nullptr);
+
+    VkDescriptorImageInfo envInfo = {
+      .sampler = cubeSampler,
+      .imageView = _environmentMap.imageView,
+      .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    VkWriteDescriptorSet writeEnv = {
+      .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+      .dstSet = frame.descriptorSet,
+      .dstBinding = 1,
+      .dstArrayElement = 0,
+      .descriptorCount = 1,
+      .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+      .pImageInfo = &envInfo,
+    };
+
+    std::vector<VkWriteDescriptorSet> write_sets = {writeScene, writeEnv};
+
+    vkUpdateDescriptorSets(_device, static_cast<u32>(write_sets.size()), write_sets.data(), 0, nullptr);
     _mainDeletionQueue.push_back([allocator = _allocator, buffer = frame.uniformBuffer.buffer,
                                   allocation = frame.uniformBuffer.allocation]() {
       vmaDestroyBuffer(allocator, buffer, allocation);
@@ -1016,26 +1136,6 @@ VkDescriptorSet Engine::create_descriptor_set() {
   }
   return descriptorSet;
 }
-
-// VkDescriptorSet Engine::create_material_set(VkImageView imageView, VkSampler sampler) {
-//   auto set = create_descriptor_set();
-//   VkDescriptorImageInfo img_info = {
-//     .sampler = sampler,
-//     .imageView = imageView,
-//     .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-//   };
-//   VkWriteDescriptorSet write_set = {
-//     .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-//     .dstSet = set,
-//     .dstBinding = 0,
-//     .dstArrayElement = 0,
-//     .descriptorCount = 1,
-//     .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-//     .pImageInfo = &img_info,
-//   };
-//   vkUpdateDescriptorSets(_device, 1, &write_set, 0, nullptr);
-//   return set;
-// }
 
 VkDescriptorSet Engine::create_material_set(
   const std::array<VkImageView, 5> &imageViews, const std::array<VkSampler, 5> &samplers, VkBuffer materialFactorsBuffer

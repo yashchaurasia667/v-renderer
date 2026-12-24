@@ -13,6 +13,7 @@ layout(set = 0, binding = 0) uniform SceneData {
   vec3 cameraPos;
   float _pad;
 } sc;
+layout(set = 0, binding = 1) uniform Sampler2D envMap;
 
 layout(set = 1, binding = 0) uniform sampler2D albedoMap;
 layout(set = 1, binding = 1) uniform sampler2D metallicRoughnessMap;
@@ -38,31 +39,47 @@ void main() {
   vec4 baseColor = texture(albedoMap, uv) * mat.baseColorFactor;
   if (baseColor.a <= 0.05) discard; // for transparency (kinda fake tho)
 
-  vec3 viewDir = normalize(sc.cameraPos - worldPos);
-  vec3 halfWay = normalize(L + viewDir);
-
+  // normal map
   vec3 mapNormal = texture(normalMap, uv).rgb * 2.0 - 1.0;
   vec3 surfaceNormal = normalize(tbn * mapNormal);
-  vec3 emissiveColor = texture(emissiveMap, uv).rgb * mat.emissiveFactor;
-  vec3 occlusion = texture(occlusionMap, uv).rgb;
 
+  // metallic roughness
   vec4 mrSample = texture(metallicRoughnessMap, uv);
-  float metallic = clamp(mrSample.g * mat.metallicFactor, 0.04, 1.0);
-  float roughness = clamp(mrSample.b * mat.roughnessFactor, 0.0, 1.0);
+  float metallic = clamp(mrSample.b * mat.metallicFactor, 0.0, 1.0);
+  float roughness = clamp(mrSample.g * mat.roughnessFactor, 0.04, 1.0);
 
-  float specPower = max(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0);
-  vec3 specularFactor = vec3(pow(max(dot(surfaceNormal, halfWay), 0.0), specPower));
+  // emissive & occlusion
+  vec3 emissiveColor = texture(emissiveMap, uv).rgb * mat.emissiveFactor;
+  float occlusion = texture(occlusionMap, uv).r;
 
-  vec3 specColor = mix(vec3(0.04), baseColor.rgb, metallic);
-  vec3 diffuseColor = mix(baseColor.rgb, vec3(0.0), metallic);
+  // view vectors
+  vec3 viewDir = normalize(sc.cameraPos - worldPos);
+  vec3 halfWay = normalize(L + viewDir);
+  vec3 reflected = reflect(-viewDir, surfaceNormal);
 
+  // fake sky
+  float skyFactor = clamp(reflected.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 groundColor = vec3(0.15, 0.15, 0.18);
+  vec3 skyColor = vec3(1.0);
+  vec3 proceduralSky = mix(groundColor, skyColor, skyFactor);
+
+  // ambient & diffuse
   float ambientFactor = 0.1;
   vec3 diffuseFactor = vec3(max(dot(surfaceNormal, L), ambientFactor));
-
+  vec3 diffuseColor = mix(baseColor.rgb, vec3(0.0), metallic);
   vec3 diffuse = diffuseColor * diffuseFactor;
-  vec3 specular = specColor * specularFactor;
 
-  vec3 color = (diffuse + specular) * occlusion + emissiveColor;
+  // specular
+  float specPower = max(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0);
+  float specularFactor = pow(max(dot(surfaceNormal, halfWay), 0.0), specPower);
+  vec3 specColor = mix(vec3(0.04), baseColor.rgb, metallic);
+  vec3 specular = light_color * specColor * specularFactor;
+
+  // reflections
+  float fresnel = metallic + (1.0 - metallic) * pow(1.0 - max(dot(surfaceNormal, viewDir), 0.0), 5.0);
+  vec3 iblSpecular = proceduralSky * mix(vec3(0.04), baseColor.rgb, fresnel);
+
+  vec3 color = (diffuse + specular + iblSpecular) * occlusion + emissiveColor;
   FragColor = vec4(color, baseColor.a);
   if (selected > 0.5) {
     FragColor = mix(FragColor, selected_color, 0.3);
