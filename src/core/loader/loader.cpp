@@ -2,9 +2,11 @@
 
 #include <cassert>
 #include <core/types.h>
+#include <cstring>
 #include <fmt/core.h>
 #include <mikktspace.h>
 #include <stb_image.h>
+#include <unordered_map>
 #include <variant>
 
 #include <fastgltf/math.hpp>
@@ -55,6 +57,29 @@ static VkSamplerAddressMode extract_wrap(fastgltf::Wrap wrap) {
       return VK_SAMPLER_ADDRESS_MODE_REPEAT;
   }
 }
+
+// ------------------------
+// --- vertex welding -----
+// ------------------------
+
+// hashing and comparing raw bytes is only valid while Vertex has no padding
+static_assert(sizeof(Vertex) == 12 * sizeof(f32));
+
+struct VertexHash {
+  size_t operator()(const Vertex &v) const {
+    const auto *bytes = reinterpret_cast<const unsigned char *>(&v);
+    u64 hash = 14695981039346656037ull; // FNV-1a
+    for (size_t i = 0; i < sizeof(Vertex); i++) {
+      hash ^= bytes[i];
+      hash *= 1099511628211ull;
+    }
+    return static_cast<size_t>(hash);
+  }
+};
+
+struct VertexEqual {
+  bool operator()(const Vertex &a, const Vertex &b) const { return std::memcmp(&a, &b, sizeof(Vertex)) == 0; }
+};
 
 // ---------------------------------
 // --- mikkt callback functions ---
@@ -325,12 +350,20 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
   SMikkTSpaceContext mikkTContext = {.m_pInterface = &iface, .m_pUserData = &user_data};
   genTangSpaceDefault(&mikkTContext);
 
-  // TODO: REWELD USING PER VERTEX HASHING LATER
-  model_data.vertices = std::move(vertices);
-  model_data.indices.resize(model_data.vertices.size());
-  for (u32 i = 0; i < model_data.vertices.size(); i++) {
-    model_data.indices[i] = i;
+  // weld identical corners; index count and order stay the same, so MeshData ranges remain valid
+  std::unordered_map<Vertex, u32, VertexHash, VertexEqual> unique;
+  std::vector<Vertex> welded;
+  unique.reserve(vertices.size());
+  welded.reserve(vertices.size());
+
+  for (u32 i = 0; i < vertices.size(); i++) {
+    auto [it, inserted] = unique.try_emplace(vertices[i], static_cast<u32>(welded.size()));
+    if (inserted) welded.push_back(vertices[i]);
+    model_data.indices[i] = it->second;
   }
+
+  fmt::print("weld: {} source, {} flat, {} welded\n", model_data.vertices.size(), vertices.size(), welded.size());
+  model_data.vertices = std::move(welded);
 
   // nodes hierarchy
   model_data.nodes.resize(asset->nodes.size());

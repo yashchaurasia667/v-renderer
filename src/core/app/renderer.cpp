@@ -72,6 +72,11 @@ void Renderer::run() {
         load_model(std::filesystem::path(path));
         _models.back().model = glm::translate(glm::mat4(1.0f), pos) * _models.back().model;
       }
+
+      // camera stuff
+      ImGui::InputFloat("camera speed", &camera.speed);
+      ImGui::SliderFloat("near", &camera.nearPlane, 0.00001f, 0.1f);
+      ImGui::SliderFloat("far", &camera.farPlane, 10.f, 1000.f);
       ImGui::End();
     }
     ImGui::Render();
