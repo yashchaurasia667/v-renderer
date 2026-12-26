@@ -1,12 +1,14 @@
 #pragma once
 
 #include "fastgltf/types.hpp"
+#include "glm/fwd.hpp"
 #include <cstdint>
 #include <vector>
 
 #include <fmt/core.h>
 #include <fmt/format.h>
 #include <glm/ext/matrix_float4x4.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vk_enum_string_helper.h>
@@ -45,6 +47,13 @@ struct AllocatedBuffer {
   VkBuffer buffer{};
   VmaAllocation allocation{};
   VmaAllocationInfo alloc_info{};
+};
+
+struct Node {
+  i32 parent{-1}, mesh{-1};
+  std::vector<i32> children{};
+  glm::vec3 translation{0.0}, scale{1.0};
+  glm::quat rotation{1.f, 0.f, 0.f, 0.f};
 };
 
 struct GpuMeshBuffers {
@@ -106,7 +115,10 @@ struct CpuMaterialData {
 struct CpuModelData {
   std::vector<Vertex> vertices{};
   std::vector<u32> indices{};
-  std::vector<MeshData> meshes{};
+  std::vector<std::vector<MeshData>> meshes{};
+
+  std::vector<Node> nodes{};
+  std::vector<i32> rootNodes{};
 
   std::vector<CpuImageData> images{};
   std::vector<Sampler> samplers{};
@@ -117,8 +129,12 @@ struct DrawData {
   std::string path;
   glm::mat4 model{};
 
+  std::vector<Node> nodes{};
+  std::vector<i32> rootNodes{};
+
   GpuMeshBuffers meshBuffers{};
-  std::vector<MeshData> meshes{};
+  std::vector<std::vector<MeshData>> meshes{};
+  // std::vector<MeshData> meshes{};
   std::vector<Texture> textures;
 
   std::vector<VkDescriptorSet> materialSets;

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "glm/ext/matrix_transform.hpp"
 #include <stb_image.h>
 
 #include <imgui.h>
@@ -23,6 +24,7 @@
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -176,27 +178,13 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selec
   for (size_t i = 0; i < models->size(); i++) {
     auto &model = (*models)[i];
     VkDeviceSize offset = 0;
-    PushConstants pc = {
-      .model = model.model,
-      .selected = (i32)i == selectedIndex ? 1.f : 0.f,
-    };
 
-    vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants), &pc);
     vkCmdBindVertexBuffers(cmd, 0, 1, &model.meshBuffers.vertexBuffer.buffer, &offset);
     vkCmdBindIndexBuffer(cmd, model.meshBuffers.indexBuffer.buffer, offset, VK_INDEX_TYPE_UINT32);
 
-    for (auto &mesh : model.meshes) {
-      if (mesh.materialIndex >= 0 && model.materialSets[mesh.materialIndex] != VK_NULL_HANDLE) {
-        vkCmdBindDescriptorSets(
-          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &model.materialSets[mesh.materialIndex],
-          0, nullptr
-        );
-      } else {
-        vkCmdBindDescriptorSets(
-          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &_fallbackMaterialSet, 0, nullptr
-        );
-      }
-      vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.startIndex, 0, 0);
+    f32 selected = (i32)i == selectedIndex ? 1.f : 0.f;
+    for (auto rootIdx : model.rootNodes) {
+      draw_node(cmd, model, model.nodes[rootIdx], model.model, selected);
     }
   }
 
@@ -1315,6 +1303,41 @@ VkDescriptorPool Engine::get_pool() {
     _materialPool.ready.pop_back();
   }
   return pool;
+}
+
+void Engine::draw_node(VkCommandBuffer cmd, const DrawData &model, const Node &n, glm::mat4 parentModel, f32 selected) {
+  glm::mat4 model_mat =
+    glm::translate(glm::mat4(1.f), n.translation) * glm::mat4_cast(n.rotation) * glm::scale(glm::mat4(1.f), n.scale);
+  model_mat = parentModel * model_mat;
+
+  if (n.mesh != -1) {
+    VkDeviceSize offset = 0;
+    PushConstants pc{
+      .model = model_mat,
+      .selected = selected,
+    };
+    auto &mesh = model.meshes[n.mesh];
+
+    for (auto &primitve : mesh) {
+      vkCmdPushConstants(cmd, _graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, offset, sizeof(PushConstants), &pc);
+      if (primitve.materialIndex >= 0 && model.materialSets[primitve.materialIndex] != VK_NULL_HANDLE) {
+        vkCmdBindDescriptorSets(
+          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1,
+          &model.materialSets[primitve.materialIndex], 0, nullptr
+        );
+      } else {
+        vkCmdBindDescriptorSets(
+          cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 1, 1, &_fallbackMaterialSet, 0, nullptr
+        );
+      }
+
+      vkCmdDrawIndexed(cmd, primitve.indexCount, 1, primitve.startIndex, 0, 0);
+    }
+  }
+
+  for (auto &child : n.children) {
+    draw_node(cmd, model, model.nodes[child], model_mat, selected);
+  }
 }
 
 FrameData &Engine::get_current_frame() { return _frames[_frameCounter % FRAMES_IN_FLIGHT]; }

@@ -4,14 +4,15 @@
 #include <core/types.h>
 #include <fmt/core.h>
 #include <mikktspace.h>
+#include <stb_image.h>
 #include <variant>
 
 #include <fastgltf/math.hpp>
 #include <fastgltf/parser.hpp>
 #include <fastgltf/tools.hpp>
 
-#define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/matrix_decompose.hpp>
 
 // ------------------------
 // --- helper functions ---
@@ -56,7 +57,7 @@ static VkSamplerAddressMode extract_wrap(fastgltf::Wrap wrap) {
 }
 
 // ---------------------------------
-// --- mikkt callback  functions ---
+// --- mikkt callback functions ---
 // ---------------------------------
 
 static int mikk_getNumFaces(const SMikkTSpaceContext *pContext) {
@@ -120,6 +121,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
 
   CpuModelData model_data;
   for (auto &mesh : asset->meshes) {
+    std::vector<MeshData> primitives;
     for (auto &primitive : mesh.primitives) {
       MeshData mesh_data;
       mesh_data.name = mesh.name;
@@ -132,7 +134,7 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
       auto pos_attr = primitive.findAttribute("POSITION");
       auto norm_attr = primitive.findAttribute("NORMAL");
       auto uv_attr = primitive.findAttribute("TEXCOORD_0");
-      // auto tangent_attr = primitive.findAttribute("TANGENT");
+      auto tangent_attr = primitive.findAttribute("TANGENT");
       if (pos_attr == primitive.attributes.end() || norm_attr == primitive.attributes.end()) {
         continue;
       }
@@ -170,16 +172,16 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
       }
 
       // vertex tangent
-      // if (tangent_attr != primitive.attributes.end()) {
-      //   fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
-      //     asset.get(), asset->accessors[tangent_attr->accessorIndex], [&](fastgltf::math::fvec4 v, size_t idx) {
-      //       model_data.vertices[baseVertex + idx].tangent[0] = v.x();
-      //       model_data.vertices[baseVertex + idx].tangent[1] = v.y();
-      //       model_data.vertices[baseVertex + idx].tangent[2] = v.z();
-      //       model_data.vertices[baseVertex + idx].tangent[3] = v.w();
-      //     }
-      //   );
-      // }
+      if (tangent_attr != primitive.attributes.end()) {
+        fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
+          asset.get(), asset->accessors[tangent_attr->accessorIndex], [&](fastgltf::math::fvec4 v, size_t idx) {
+            model_data.vertices[baseVertex + idx].tangent[0] = v.x();
+            model_data.vertices[baseVertex + idx].tangent[1] = v.y();
+            model_data.vertices[baseVertex + idx].tangent[2] = v.z();
+            model_data.vertices[baseVertex + idx].tangent[3] = v.w();
+          }
+        );
+      }
 
       // indices
       if (primitive.indicesAccessor.has_value()) {
@@ -189,8 +191,9 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
         });
       }
       mesh_data.indexCount = model_data.indices.size() - mesh_data.startIndex;
-      model_data.meshes.push_back(std::move(mesh_data));
+      primitives.push_back(mesh_data);
     }
+    model_data.meshes.push_back(primitives);
   }
 
   for (auto &gltf_sampler : asset->samplers) {
@@ -329,12 +332,44 @@ CpuModelData Loader::load_model(const std::filesystem::path &filePath) {
     model_data.indices[i] = i;
   }
 
-  // for (u32 i = 0; i < model_data.indices.size(); i++) {
-  //   model_data.vertices[model_data.indices[i]].tangent[0] = vertices[i].tangent[0];
-  //   model_data.vertices[model_data.indices[i]].tangent[1] = vertices[i].tangent[1];
-  //   model_data.vertices[model_data.indices[i]].tangent[2] = vertices[i].tangent[2];
-  //   model_data.vertices[model_data.indices[i]].tangent[3] = vertices[i].tangent[3];
-  // }
+  // nodes hierarchy
+  model_data.nodes.resize(asset->nodes.size());
+  for (u32 i = 0; i < asset->nodes.size(); i++) {
+    auto &node = asset->nodes[i];
+    Node n{};
+    n.children.assign(node.children.begin(), node.children.end());
+    n.mesh = node.meshIndex.has_value() ? node.meshIndex.value() : -1;
+    std::visit(
+      fastgltf::visitor{
+        [&](const fastgltf::TRS &trs) {
+          n.translation = glm::vec3(trs.translation.x(), trs.translation.y(), trs.translation.z());
+          n.rotation = glm::quat(trs.rotation.w(), trs.rotation.x(), trs.rotation.y(), trs.rotation.z());
+          n.scale = glm::vec3(trs.scale.x(), trs.scale.y(), trs.scale.z());
+        },
+        [&](const fastgltf::math::fmat4x4 &matrix) {
+          glm::mat4 m;
+          memcpy(&m, matrix.data(), sizeof(glm::mat4));
+          glm::vec3 skew;
+          glm::vec4 perspective;
+          glm::decompose(m, n.scale, n.rotation, n.translation, skew, perspective);
+        },
+      },
+      node.transform
+    );
+
+    model_data.nodes[i] = n;
+  }
+
+  for (u32 i = 0; i < model_data.nodes.size(); i++) {
+    for (i32 childIdx : model_data.nodes[i].children) {
+      model_data.nodes[childIdx].parent = static_cast<i32>(i);
+    }
+  }
+
+  auto &scene = asset->scenes[asset->defaultScene.value_or(0)];
+  for (auto rootIdx : scene.nodeIndices) {
+    model_data.rootNodes.push_back(static_cast<i32>(rootIdx));
+  }
 
   fmt::print("\n");
   fmt::print("sampler size: {}\n", model_data.samplers.size());

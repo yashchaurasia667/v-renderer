@@ -154,4 +154,5 @@ class Engine {
   bool create_swapchain(u32 width, u32 height);
   VkDescriptorPool create_descriptor_pool(std::vector<VkDescriptorPoolSize> poolSizes, u32 setsPerPool);
   void resize_swapchain();
+  void draw_node(VkCommandBuffer cmd, const DrawData &model, const Node &n, glm::mat4 parentModel, f32 selected);
 };
