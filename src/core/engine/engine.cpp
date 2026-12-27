@@ -190,8 +190,10 @@ void Engine::draw_frame(Scene &scene, i32 selectedIndex) {
     .viewProj = scene.camera.get_proj(aspect) * scene.camera.get_view(),
     .cameraPos = scene.camera.pos,
     .lightCount = static_cast<u32>(gpuLights.size()),
-    .directionalLight = glm::vec4(scene.directionalLight, 0.f),
-    .lights = curr_frame.lightAddress
+    .directionalLight = glm::vec4(scene.directionalLight, scene.directionalLightIntensity),
+    .lights = curr_frame.lightAddress,
+    .reflectionIntensity = scene.reflection_intensity,
+    .environmentReflection = scene.environment_reflections ? 1u : 0u,
   };
   memcpy(curr_frame.uniformBuffer.alloc_info.pMappedData, &sc, sizeof(SceneData));
   vkCmdBindDescriptorSets(

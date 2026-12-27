@@ -82,10 +82,15 @@ void Renderer::run() {
     {
       static Light light{};
       ImGui::Begin("Lighting");
+
+      ImGui::Checkbox("environment reflections", &_scene.environment_reflections);
+      ImGui::SliderFloat("reflection intensity", &_scene.reflection_intensity, 0.f, 1.f);
+
       if (ImGui::CollapsingHeader("directional light")) {
         ImGui::SliderFloat("x", &_scene.directionalLight.x, -1.f, 1.f);
         ImGui::SliderFloat("y", &_scene.directionalLight.y, -1.f, 1.f);
         ImGui::SliderFloat("z", &_scene.directionalLight.z, -1.f, 1.f);
+        ImGui::SliderFloat("intensity", &_scene.directionalLightIntensity, 0.f, 10.f);
       }
 
       if (ImGui::CollapsingHeader("Add lights")) {

@@ -72,6 +72,8 @@ struct SceneData {
   u32 lightCount;
   glm::vec4 directionalLight;
   VkDeviceAddress lights{};
+  f32 reflectionIntensity;
+  u32 environmentReflection;
 };
 
 class Engine {

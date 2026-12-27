@@ -20,8 +20,13 @@ class Scene {
  public:
   Camera camera;
   i32 hit_index{-1};
+
   std::vector<DrawData> models;
+  bool environment_reflections{true};
+  f32 reflection_intensity{1.f};
+
   glm::vec3 directionalLight{1.f, 2.f, 1.f};
+  f32 directionalLightIntensity = 1.0f;
   std::vector<Light> lights{};
 
   void add_light(Light light) { lights.push_back(light); }
