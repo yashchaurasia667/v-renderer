@@ -67,6 +67,7 @@ vec3 shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 specul
 void main() {
   // base color
   vec4 baseColor = texture(albedoMap, uv) * mat.baseColorFactor;
+  // TODO: real transparency maybe
   if (baseColor.a <= 0.05) discard; // for transparency (kinda fake tho)
 
   // metallic nd roughness
