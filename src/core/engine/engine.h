@@ -1,6 +1,7 @@
 #pragma once
 
-#include <core/app/camera.h>
+#include <array>
+#include <core/scene/scene.h>
 #include <core/types.h>
 
 #include <deque>
@@ -27,6 +28,12 @@ class DeletionQueue {
   std::deque<std::function<void()>> deletors;
 };
 
+struct GPULight {
+  glm::vec4 positionType;
+  glm::vec4 colorIntensity;
+  glm::vec4 direction;
+};
+
 struct FrameData {
   VkCommandPool commandPool;
   VkCommandBuffer commandBuffer;
@@ -36,6 +43,10 @@ struct FrameData {
 
   AllocatedBuffer uniformBuffer;
   VkDescriptorSet descriptorSet;
+
+  AllocatedBuffer lightBuffer;
+  VkDeviceAddress lightAddress{};
+  size_t lightCapacity{0};
 };
 
 struct ImmediateSubmit {
@@ -47,19 +58,20 @@ struct ImmediateSubmit {
 struct PushConstants {
   glm::mat4 model;
   f32 selected;
-  // glm::mat4 viewProj;
-};
-
-struct SceneData {
-  glm::mat4 view, proj, viewProj;
-  glm::vec3 cameraPos;
-  float _pad;
 };
 
 struct GrowableDescriptorPool {
   std::vector<VkDescriptorPool> filled, ready;
   u32 setsPerPool;
   f32 multiplicativeFactor;
+};
+
+struct SceneData {
+  glm::mat4 view, proj, viewProj;
+  glm::vec3 cameraPos;
+  u32 lightCount;
+  glm::vec4 directionalLight;
+  VkDeviceAddress lights{};
 };
 
 class Engine {
@@ -71,7 +83,7 @@ class Engine {
   void request_resize();
   void init(i32 windowWidth, i32 windowHeight);
 
-  void draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selectedIndex);
+  void draw_frame(Scene &scene, i32 selectedIndex);
 
   GpuMeshBuffers upload_model(const std::vector<Vertex> &vertices, const std::vector<u32> &indices);
   Texture upload_texture(const CpuImageData &imageData);
@@ -155,4 +167,5 @@ class Engine {
   VkDescriptorPool create_descriptor_pool(std::vector<VkDescriptorPoolSize> poolSizes, u32 setsPerPool);
   void resize_swapchain();
   void draw_node(VkCommandBuffer cmd, const DrawData &model, const Node &n, glm::mat4 parentModel, f32 selected);
+  void reserve_lights(u32 count, FrameData &frame);
 };

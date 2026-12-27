@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_buffer_reference : require
 
 layout(location = 0) in vec3 normal;
 layout(location = 1) in vec2 uv;
@@ -6,12 +7,22 @@ layout(location = 2) flat in float selected;
 layout(location = 3) in vec3 worldPos;
 layout(location = 4) in mat3 tbn;
 
+struct Light {
+  vec4 positionType;
+  vec4 colorIntensity;
+  vec4 direction;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LightBuffer {
+  Light data[];
+};
+
 layout(set = 0, binding = 0) uniform SceneData {
-  mat4 view;
-  mat4 proj;
-  mat4 viewProj;
+  mat4 view, proj, viewProj;
   vec3 cameraPos;
-  float _pad;
+  int lightCount;
+  vec4 directionalLight;
+  LightBuffer lights;
 } sc;
 layout(set = 0, binding = 1) uniform sampler2D envMap;
 
@@ -31,8 +42,8 @@ layout(set = 1, binding = 5) uniform MaterialFactors {
 
 layout(location = 0) out vec4 FragColor;
 
+vec3 L = normalize(sc.directionalLight.xyz);
 const vec3 light_color = vec3(1.0);
-const vec3 L = normalize(vec3(1.0, 2.0, 1.0));
 const vec4 selected_color = vec4(0.85, 0.48, 0.22, 1.0);
 
 vec2 sampleEquirectangular(vec3 dir) {
@@ -85,7 +96,7 @@ void main() {
   float fresnel = metallic + (1.0 - metallic) * pow(1.0 - max(dot(surfaceNormal, viewDir), 0.0), 5.0);
   vec3 iblSpecular = envReflection * mix(vec3(0.04), baseColor.rgb, fresnel) * (1.0 - roughness);
 
-  vec3 color = (diffuse + specular + iblSpecular) * occlusion + emissiveColor;
+  vec3 color = (diffuse + specular + iblSpecular + pointLight) * occlusion + emissiveColor;
   color = pow(color, vec3(1.0 / 1.2)); // smol gamma correction
   FragColor = vec4(color, baseColor.a);
   if (selected > 0.5) {

@@ -1,5 +1,7 @@
 #include "engine.h"
+#include "fmt/format.h"
 #include "glm/ext/matrix_transform.hpp"
+#include "glm/ext/vector_float4.hpp"
 #include <stb_image.h>
 
 #include <imgui.h>
@@ -79,7 +81,7 @@ Engine::~Engine() {
   _mainDeletionQueue.flush();
 }
 
-void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selectedIndex) {
+void Engine::draw_frame(Scene &scene, i32 selectedIndex) {
   if (_resizeRequested) {
     resize_swapchain();
     return;
@@ -164,19 +166,40 @@ void Engine::draw_frame(std::vector<DrawData> *models, Camera &camera, i32 selec
   vkCmdSetScissor(cmd, 0, 1, &scissor);
 
   float aspect = static_cast<float>(_swapchainExtent.width) / static_cast<float>(_swapchainExtent.height);
+  std::vector<GPULight> gpuLights;
+  gpuLights.reserve(scene.lights.size());
+  for (const Light &l : scene.lights) {
+    gpuLights.push_back(
+      GPULight{
+        .positionType = glm::vec4(l.position, l.type),
+        .colorIntensity = glm::vec4(l.color, l.brightness),
+        .direction = glm::vec4(l.direction, 0.f),
+      }
+    );
+  }
+  reserve_lights(gpuLights.size(), curr_frame);
+  if (!gpuLights.empty()) {
+    VK_CHECK(vmaCopyMemoryToAllocation(
+      _allocator, gpuLights.data(), curr_frame.lightBuffer.allocation, 0, gpuLights.size() * sizeof(GPULight)
+    ));
+  }
+
   SceneData sc = {
-    .view = camera.get_view(),
-    .proj = camera.get_proj(aspect),
-    .viewProj = camera.get_proj(aspect) * camera.get_view(),
-    .cameraPos = camera.pos,
+    .view = scene.camera.get_view(),
+    .proj = scene.camera.get_proj(aspect),
+    .viewProj = scene.camera.get_proj(aspect) * scene.camera.get_view(),
+    .cameraPos = scene.camera.pos,
+    .lightCount = static_cast<u32>(gpuLights.size()),
+    .directionalLight = glm::vec4(scene.directionalLight, 0.f),
+    .lights = curr_frame.lightAddress
   };
   memcpy(curr_frame.uniformBuffer.alloc_info.pMappedData, &sc, sizeof(SceneData));
   vkCmdBindDescriptorSets(
     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
   );
 
-  for (size_t i = 0; i < models->size(); i++) {
-    auto &model = (*models)[i];
+  for (size_t i = 0; i < scene.models.size(); i++) {
+    auto &model = (scene.models)[i];
     VkDeviceSize offset = 0;
 
     vkCmdBindVertexBuffers(cmd, 0, 1, &model.meshBuffers.vertexBuffer.buffer, &offset);
@@ -545,6 +568,11 @@ bool Engine::init_commands() {
       vkDestroyCommandPool(device, pool, nullptr);
       vkDestroyFence(device, fence, nullptr);
       vkDestroySemaphore(device, sem1, nullptr);
+    });
+
+    reserve_lights(16, frame);
+    _mainDeletionQueue.push_back([this, f = &frame]() {
+      vmaDestroyBuffer(_allocator, f->lightBuffer.buffer, f->lightBuffer.allocation);
     });
   }
 
@@ -1338,6 +1366,37 @@ void Engine::draw_node(VkCommandBuffer cmd, const DrawData &model, const Node &n
   for (auto &child : n.children) {
     draw_node(cmd, model, model.nodes[child], model_mat, selected);
   }
+}
+
+void Engine::reserve_lights(u32 count, FrameData &frame) {
+  if (count <= frame.lightCapacity) {
+    return;
+  }
+
+  size_t capacity = std::max<size_t>(frame.lightCapacity, 16);
+  while (capacity < count) {
+    capacity *= 2;
+  }
+
+  vmaDestroyBuffer(_allocator, frame.lightBuffer.buffer, frame.lightBuffer.allocation);
+
+  VkBufferCreateInfo buffer_info = vkutils::buffer_create_info(
+    capacity * sizeof(GPULight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+  );
+  VmaAllocationCreateInfo alloc_info = vkutils::allocation_create_info(
+    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT
+  );
+  VK_CHECK(vmaCreateBuffer(
+    _allocator, &buffer_info, &alloc_info, &frame.lightBuffer.buffer, &frame.lightBuffer.allocation,
+    &frame.lightBuffer.alloc_info
+  ));
+
+  VkBufferDeviceAddressInfo address_info = {
+    .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+    .buffer = frame.lightBuffer.buffer,
+  };
+  frame.lightAddress = vkGetBufferDeviceAddress(_device, &address_info);
+  frame.lightCapacity = capacity;
 }
 
 FrameData &Engine::get_current_frame() { return _frames[_frameCounter % FRAMES_IN_FLIGHT]; }
