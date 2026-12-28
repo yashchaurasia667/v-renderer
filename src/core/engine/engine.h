@@ -135,7 +135,7 @@ class Engine {
   VkDebugUtilsMessengerEXT _debugMessenger{nullptr};
 
   VkPipelineLayout _graphicsPipelineLayout{}, _gridPipelineLayout;
-  VkPipeline _graphicsPipeline{}, _gridPipeline{};
+  VkPipeline _graphicsPipeline{}, _gridPipeline{}, _lightPipeline{};
 
   // descriptor related stuff
   VkDescriptorPool _uniformPool;

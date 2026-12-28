@@ -64,10 +64,16 @@ vec3 shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 specul
   return (diffuseColor + specularColor * spec) * radiance * NdotL;
 }
 
+// vec3 shadeSpotLight(vec3 N, vec3 V, Light light) {
+//   vec3 lightDir = light.direction.xyz;
+//   vec3 H = normalize(lightDir + V);
+//   float NdotL = max(dot(N, lightDir), 0.0);
+// }
+
 void main() {
   // base color
   vec4 baseColor = texture(albedoMap, uv) * mat.baseColorFactor;
-  // TODO: real transparency maybe
+  // TODO: real transparency later maybe
   if (baseColor.a <= 0.05) discard; // for transparency (kinda fake tho)
 
   // metallic nd roughness
@@ -85,7 +91,6 @@ void main() {
 
   // view vectors
   vec3 viewDir = normalize(sc.cameraPos - worldPos);
-  vec3 halfway = normalize(L + viewDir);
   vec3 reflected = reflect(-viewDir, surfaceNormal);
 
   // hdri sampling
@@ -94,28 +99,40 @@ void main() {
 
   // specular
   float specularPow = max(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0);
-  float specularFactor = pow(max(dot(surfaceNormal, halfway), 0.0), specularPow);
   vec3 specularColor = mix(vec3(0.04), baseColor.rgb, metallic);
 
   // ambient & diffuse
-  float NDotL = max(dot(surfaceNormal, L), 0.0);
   vec3 radiance = light_color * sc.directionalLight.w;
   vec3 diffuseColor = mix(baseColor.rgb, vec3(0.0), metallic);
 
   vec3 ambient = diffuseColor * ambient_factor;
-  vec3 direct = (diffuseColor + specularColor * specularColor) * radiance * NDotL;
+  vec3 direct = shade(surfaceNormal, viewDir, L, radiance, diffuseColor, specularColor, specularPow);
 
-  // point lights
+  // lights
   for (int i = 0; i < sc.lightCount; i++) {
     Light light = sc.lights.data[i];
-    if (light.positionType.w != 0.0) continue; // spot: later
 
-    vec3 toLight = light.positionType.xyz - worldPos;
-    float d2 = max(dot(toLight, toLight), 0.01);
-    vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a / d2;
+    if (light.positionType.w == 0) {
+      vec3 toLight = light.positionType.xyz - worldPos;
+      float d2 = max(dot(toLight, toLight), 0.01);
+      vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a / d2;
 
-    direct += shade(surfaceNormal, viewDir, toLight * inversesqrt(d2), radiance,
-        diffuseColor, specularColor, specularPow);
+      direct += shade(surfaceNormal, viewDir, toLight * inversesqrt(d2), radiance,
+          diffuseColor, specularColor, specularPow);
+    }
+    else if (light.positionType.w == 1) {
+      vec3 toLight = light.positionType.xyz - worldPos;
+      float d2 = max(dot(toLight, toLight), 0.01);
+      vec3 lightDir = toLight * inversesqrt(d2);
+
+      // direction = where the cone points
+      float angle = dot(-lightDir, normalize(light.direction.xyz));
+      float cone = smoothstep(0.90, 0.95, angle); // ~26° outer, ~18° inner
+
+      vec3 spotRadiance = light.colorIntensity.rgb * light.colorIntensity.a * cone / d2;
+      direct += shade(surfaceNormal, viewDir, lightDir, spotRadiance,
+          diffuseColor, specularColor, specularPow);
+    }
   }
 
   // reflections

@@ -1,7 +1,4 @@
 #include "engine.h"
-#include "fmt/format.h"
-#include "glm/ext/matrix_transform.hpp"
-#include "glm/ext/vector_float4.hpp"
 #include <stb_image.h>
 
 #include <imgui.h>
@@ -16,17 +13,17 @@
 #include <core/engine/utils.h>
 #include <core/types.h>
 
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 #include <fmt/base.h>
 #include <fmt/core.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
+
 #include <VkBootstrap.h>
 #include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
-#include <vulkan/vulkan_core.h>
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -211,6 +208,14 @@ void Engine::draw_frame(Scene &scene, i32 selectedIndex) {
     for (auto rootIdx : model.rootNodes) {
       draw_node(cmd, model, model.nodes[rootIdx], model.model, selected);
     }
+  }
+
+  if (!scene.lights.empty()) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _lightPipeline);
+    vkCmdBindDescriptorSets(
+      cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _graphicsPipelineLayout, 0, 1, &curr_frame.descriptorSet, 0, nullptr
+    );
+    vkCmdDraw(cmd, 6, static_cast<u32>(scene.lights.size()), 0, 0);
   }
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, _gridPipeline);
@@ -695,6 +700,25 @@ bool Engine::init_graphics_pipeline() {
                                 pipelineLayout = _gridPipelineLayout]() {
     vkDestroyPipeline(device, graphicsPipeline, nullptr);
     vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+  });
+
+  // lights pipeline
+  VkShaderModule light_vert = vkutils::load_shader_module("build/shaders/light.vert.spv", _device);
+  VkShaderModule light_frag = vkutils::load_shader_module("build/shaders/light.frag.spv", _device);
+  assert(light_vert != VK_NULL_HANDLE && light_frag != VK_NULL_HANDLE);
+
+  builder.clear();
+  builder.set_shaders(light_vert, VK_SHADER_STAGE_VERTEX_BIT);
+  builder.set_shaders(light_frag, VK_SHADER_STAGE_FRAGMENT_BIT);
+  builder.set_color_attachment_format(_drawImage.imageFormat);
+  builder.set_depth_attachment_format(_depthImage.imageFormat);
+  builder.enable_depthtest(true, VK_COMPARE_OP_LESS);
+  _lightPipeline = builder.build(_device, _graphicsPipelineLayout);
+
+  vkDestroyShaderModule(_device, light_vert, nullptr);
+  vkDestroyShaderModule(_device, light_frag, nullptr);
+  _mainDeletionQueue.push_back([device = _device, pipeline = _lightPipeline]() {
+    vkDestroyPipeline(device, pipeline, nullptr);
   });
 
   return true;
