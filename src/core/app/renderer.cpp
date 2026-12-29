@@ -1,8 +1,8 @@
 #include "renderer.h"
+
 #include <cassert>
 #include <limits>
 
-#include "core/scene/scene.h"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
@@ -17,11 +17,23 @@ Renderer &Renderer::get() {
   return *loadedRenderer;
 }
 
+Renderer::~Renderer() {
+  _quit = true;
+  _load_cv.notify_all();
+
+  if (_model_loader.joinable()) {
+    _model_loader.join();
+  }
+
+  loadedRenderer = nullptr;
+}
+
 Renderer::Renderer() {
   assert(loadedRenderer == nullptr);
   loadedRenderer = this;
-  _scene.models.clear();
+
   _engine.init(1280, 720);
+  _model_loader = std::thread(&Renderer::load_model_async, this);
 }
 
 void Renderer::run() {
@@ -69,8 +81,11 @@ void Renderer::run() {
       ImGui::InputFloat("y", &pos.y);
       ImGui::InputFloat("z", &pos.z);
       if (ImGui::Button("Add Model")) {
-        load_model(std::filesystem::path(path));
-        _scene.models.back().model = glm::translate(glm::mat4(1.0f), pos) * _scene.models.back().model;
+        std::lock_guard<std::mutex> lock(_to_load_mutex);
+        _to_load.push({path, pos});
+        _load_cv.notify_one();
+        // load_model(std::filesystem::path(path));
+        // _scene.models.back().model = glm::translate(glm::mat4(1.0f), pos) * _scene.models.back().model;
       }
 
       // camera stuff
@@ -125,6 +140,7 @@ void Renderer::run() {
     if (!ImGui::GetIO().WantCaptureKeyboard) {
       handle_movement();
     }
+    process_loaded_models();
     _engine.draw_frame(_scene, hit_index);
   }
 }
@@ -133,99 +149,147 @@ void Renderer::handle_movement() {
   const bool *keys = SDL_GetKeyboardState(nullptr);
   glm::vec3 moveDir(0.0f);
 
-  if (keys[SDL_SCANCODE_W]) moveDir.z += 1.0f;
-  if (keys[SDL_SCANCODE_S]) moveDir.z -= 1.0f;
-  if (keys[SDL_SCANCODE_D]) moveDir.x += 1.0f;
-  if (keys[SDL_SCANCODE_A]) moveDir.x -= 1.0f;
-  if (keys[SDL_SCANCODE_SPACE]) moveDir.y += 1.0f;
-  if (keys[SDL_SCANCODE_LCTRL]) moveDir.y -= 1.0f;
+  if (keys[SDL_SCANCODE_W]) {
+    moveDir.z += 1.0f;
+  }
+  if (keys[SDL_SCANCODE_S]) {
+    moveDir.z -= 1.0f;
+  }
+  if (keys[SDL_SCANCODE_D]) {
+    moveDir.x += 1.0f;
+  }
+  if (keys[SDL_SCANCODE_A]) {
+    moveDir.x -= 1.0f;
+  }
+  if (keys[SDL_SCANCODE_SPACE]) {
+    moveDir.y += 1.0f;
+  }
+  if (keys[SDL_SCANCODE_LCTRL]) {
+    moveDir.y -= 1.0f;
+  }
 
   if (glm::length(moveDir) > 0.0f) {
     _scene.camera.move(glm::normalize(moveDir), _dt);
   }
 }
 
-void Renderer::load_model(const std::filesystem::path &filePath) {
+CpuModelData Renderer::load_model_from_file(const std::filesystem::path &filePath) {
   CpuModelData model = _loader.load_model(filePath);
   fmt::print(
     "vertices: {}\nindices: {}\nmeshes: {}\n", model.vertices.size(), model.indices.size(), model.meshes.size()
   );
   if (model.meshes.empty() || model.vertices.empty() || model.indices.empty()) {
-    fmt::print("Failed to load model or empty model at: \n", filePath.string());
-    return;
+    fmt::print("Failed to load model or empty model at: {}\n", filePath.string());
+    return CpuModelData{};
+  }
+  return model;
+}
+
+void Renderer::process_loaded_models() {
+  std::queue<LoadedModel> completed;
+  {
+    std::lock_guard<std::mutex> lock(_to_upload_mutex);
+    completed.swap(_to_upload);
   }
 
-  // TODO: fix this to calculate aabb after applying the transformations
-  glm::vec3 aabb_min(std::numeric_limits<f32>::max());
-  glm::vec3 aabb_max(std::numeric_limits<f32>::lowest());
-  for (auto &v : model.vertices) {
-    aabb_min = glm::min(aabb_min, glm::vec3(v.pos[0], v.pos[2], v.pos[2]));
-    aabb_max = glm::max(aabb_max, glm::vec3(v.pos[0], v.pos[2], v.pos[2]));
-  }
+  while (!completed.empty()) {
+    LoadedModel loaded = std::move(completed.front());
+    completed.pop();
 
-  GpuMeshBuffers buffers = _engine.upload_model(model.vertices, model.indices);
-  DrawData model_data = {
-    .path = filePath.string(),
-    .model = glm::mat4(1.f),
-    // .model = glm::rotate(glm::mat4(1.0f), glm::radians(90.f), glm::vec3(1.f, 0.f, 0.f)),
+    auto &model = loaded.data;
+    auto &pos = loaded.pos;
 
-    .nodes = std::move(model.nodes),
-    .rootNodes = std::move(model.rootNodes),
-
-    .meshBuffers = buffers,
-    .meshes = std::move(model.meshes),
-
-    .aabbMin = aabb_min,
-    .aabbMax = aabb_max,
-  };
-
-  model_data.textures.reserve(model.images.size());
-  for (auto &img : model.images) {
-    Texture texture = _engine.upload_texture(img);
-    model_data.textures.push_back(texture);
-  }
-
-  for (auto &sampler : model.samplers) {
-    _engine.get_or_create_sampler(sampler);
-  }
-
-  model_data.materialSets.reserve(model.materials.size());
-  for (const auto &mat : model.materials) {
-    if (mat.baseColorImageIndex < 0 || mat.baseColorSamplerIndex < 0) {
-      model_data.materialSets.push_back(VK_NULL_HANDLE);
-      continue;
+    // TODO: fix this to calculate aabb after applying the transformations
+    glm::vec3 aabb_min(std::numeric_limits<f32>::max());
+    glm::vec3 aabb_max(std::numeric_limits<f32>::lowest());
+    for (auto &v : model.vertices) {
+      aabb_min = glm::min(aabb_min, glm::vec3(v.pos[0], v.pos[1], v.pos[2]));
+      aabb_max = glm::max(aabb_max, glm::vec3(v.pos[0], v.pos[1], v.pos[2]));
     }
-    AllocatedBuffer buf = _engine.create_material_buffer();
-    memcpy(buf.alloc_info.pMappedData, &mat.factors, sizeof(MaterialFactors));
 
-    // VkImageView view = model_data.textures[mat.baseColorImageIndex].imageView;
-    // VkSampler sampler = engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex]);
-
-    std::array<VkImageView, 5> views = {
-      mat.baseColorImageIndex >= 0 ? model_data.textures[mat.baseColorImageIndex].imageView : VK_NULL_HANDLE,
-      mat.metallicRoughnessImageIndex >= 0 ? model_data.textures[mat.metallicRoughnessImageIndex].imageView
-                                           : VK_NULL_HANDLE,
-      mat.normalMapImageIndex >= 0 ? model_data.textures[mat.normalMapImageIndex].imageView : VK_NULL_HANDLE,
-      mat.emissiveMapImageIndex >= 0 ? model_data.textures[mat.emissiveMapImageIndex].imageView : VK_NULL_HANDLE,
-      mat.OcclusionMapImageIndex >= 0 ? model_data.textures[mat.OcclusionMapImageIndex].imageView : VK_NULL_HANDLE,
+    GpuMeshBuffers buffers = _engine.upload_model(model.vertices, model.indices);
+    DrawData model_data = {
+      // .path = filePath.string(),
+      .model = glm::translate(glm::mat4(1.f), pos),
+      .nodes = model.nodes,
+      .rootNodes = model.rootNodes,
+      .meshBuffers = buffers,
+      .meshes = model.meshes,
+      .aabbMin = aabb_min,
+      .aabbMax = aabb_max,
     };
 
-    std::array<VkSampler, 5> samplers = {
-      mat.baseColorSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex])
-                                     : VK_NULL_HANDLE,
-      mat.metallicRoughnessSamplerIndex >= 0
-        ? _engine.get_or_create_sampler(model.samplers[mat.metallicRoughnessSamplerIndex])
-        : VK_NULL_HANDLE,
-      mat.normalMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.normalMapSamplerIndex])
-                                     : VK_NULL_HANDLE,
-      mat.emissiveMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.emissiveMapSamplerIndex])
+    model_data.textures.reserve(model.images.size());
+    for (auto &img : model.images) {
+      Texture texture = _engine.upload_texture(img);
+      model_data.textures.push_back(texture);
+    }
+
+    for (auto &sampler : model.samplers) {
+      _engine.get_or_create_sampler(sampler);
+    }
+
+    model_data.materialSets.reserve(model.materials.size());
+    for (const auto &mat : model.materials) {
+      if (mat.baseColorImageIndex < 0 || mat.baseColorSamplerIndex < 0) {
+        model_data.materialSets.push_back(VK_NULL_HANDLE);
+        continue;
+      }
+      AllocatedBuffer buf = _engine.create_material_buffer();
+      memcpy(buf.alloc_info.pMappedData, &mat.factors, sizeof(MaterialFactors));
+
+      // VkImageView view = model_data.textures[mat.baseColorImageIndex].imageView;
+      // VkSampler sampler = engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex]);
+
+      std::array<VkImageView, 5> views = {
+        mat.baseColorImageIndex >= 0 ? model_data.textures[mat.baseColorImageIndex].imageView : VK_NULL_HANDLE,
+        mat.metallicRoughnessImageIndex >= 0 ? model_data.textures[mat.metallicRoughnessImageIndex].imageView
+                                             : VK_NULL_HANDLE,
+        mat.normalMapImageIndex >= 0 ? model_data.textures[mat.normalMapImageIndex].imageView : VK_NULL_HANDLE,
+        mat.emissiveMapImageIndex >= 0 ? model_data.textures[mat.emissiveMapImageIndex].imageView : VK_NULL_HANDLE,
+        mat.OcclusionMapImageIndex >= 0 ? model_data.textures[mat.OcclusionMapImageIndex].imageView : VK_NULL_HANDLE,
+      };
+
+      std::array<VkSampler, 5> samplers = {
+        mat.baseColorSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.baseColorSamplerIndex])
                                        : VK_NULL_HANDLE,
-      mat.OcclusionMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.OcclusionMapSamplerIndex])
-                                        : VK_NULL_HANDLE,
-    };
+        mat.metallicRoughnessSamplerIndex >= 0
+          ? _engine.get_or_create_sampler(model.samplers[mat.metallicRoughnessSamplerIndex])
+          : VK_NULL_HANDLE,
+        mat.normalMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.normalMapSamplerIndex])
+                                       : VK_NULL_HANDLE,
+        mat.emissiveMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.emissiveMapSamplerIndex])
+                                         : VK_NULL_HANDLE,
+        mat.OcclusionMapSamplerIndex >= 0 ? _engine.get_or_create_sampler(model.samplers[mat.OcclusionMapSamplerIndex])
+                                          : VK_NULL_HANDLE,
+      };
 
-    model_data.materialSets.push_back(_engine.create_material_set(views, samplers, buf.buffer));
-    model_data.materialFactors.push_back(buf);
+      model_data.materialSets.push_back(_engine.create_material_set(views, samplers, buf.buffer));
+      model_data.materialFactors.push_back(buf);
+    }
+    _scene.models.push_back(std::move(model_data));
   }
-  _scene.models.push_back(model_data);
+}
+
+void Renderer::load_model_async() {
+  while (true) {
+    ModelToLoad request;
+    {
+      std::unique_lock<std::mutex> lock(_to_load_mutex);
+      _load_cv.wait(lock, [this] { return _quit || !_to_load.empty(); });
+
+      if (_quit && _to_load.empty()) {
+        break;
+      }
+
+      request = std::move(_to_load.front());
+      _to_load.pop();
+    }
+
+    CpuModelData data = load_model_from_file(request.path);
+    {
+      std::lock_guard<std::mutex> lock(_to_upload_mutex);
+      _to_upload.push({std::move(data), request.pos});
+    }
+  }
 }
