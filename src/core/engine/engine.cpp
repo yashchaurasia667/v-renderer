@@ -60,9 +60,9 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
 }
 
 #ifdef NDEBUG
-constexpr bool bUseValidationLayers = true;
-#else
 constexpr bool bUseValidationLayers = false;
+#else
+constexpr bool bUseValidationLayers = true;
 #endif
 
 Engine *loadedEngine = nullptr;
