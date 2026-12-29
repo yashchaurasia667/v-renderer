@@ -59,7 +59,11 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   return VK_FALSE;
 }
 
+#ifdef NDEBUG
 constexpr bool bUseValidationLayers = true;
+#else
+constexpr bool bUseValidationLayers = false;
+#endif
 
 Engine *loadedEngine = nullptr;
 Engine &Engine::get() {
@@ -379,13 +383,34 @@ void Engine::init(i32 windowWidth, i32 windowHeight) {
   _mainDeletionQueue.push_back([]() { SDL_Quit(); });
   _mainDeletionQueue.push_back([window = _window]() { SDL_DestroyWindow(window); });
 
-  assert(init_vulkan());
-  assert(init_swapchain());
-  assert(init_commands());
-  assert(init_environment_map());
-  assert(init_descriptors());
-  assert(init_graphics_pipeline());
-  assert(init_imgui());
+  if (!init_vulkan()) {
+    show_error("failed to initialize vulkan");
+    return;
+  }
+  if (!init_swapchain()) {
+    show_error("failed to initialize swapchain");
+    return;
+  }
+  if (!init_commands()) {
+    show_error("failed to initialize commands");
+    return;
+  }
+  if (!init_environment_map()) {
+    show_error("failed to initialize environment map");
+    return;
+  }
+  if (!init_descriptors()) {
+    show_error("failed to initialize descriptors");
+    return;
+  }
+  if (!init_graphics_pipeline()) {
+    show_error("failed to initialize pipeline");
+    return;
+  }
+  if (!init_imgui()) {
+    show_error("failed to initialize imgui");
+    return;
+  }
 
   _isInitialized = true;
 }
@@ -1291,7 +1316,9 @@ bool Engine::create_swapchain(u32 width, u32 height) {
                            .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
                          }
                        )
-                       .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
+                       .set_desired_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)
+                       .add_fallback_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
+                       // .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
                        .set_desired_extent(width, height)
                        .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
                        .build();
